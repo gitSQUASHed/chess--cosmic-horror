@@ -1,10 +1,18 @@
 class_name Placeholders
 extends RefCounted
-## Single factory for every model. Today it builds coloured primitives (no name labels). Real models replace them here (see try_real_model) without touching gameplay code.
+## Single factory for every model (no name labels). A real model in src/assets/models/ wins (see
+## try_real_model); otherwise the king, pieces, board tiles and hands are procedural models
+## (src/assets/models/procedural/) and everything else is a coloured primitive. Real models
+## replace them here without touching gameplay code.
 ## Hands are red, the king is green, tiles and pillars are white/gray.
 
 const MODEL_DIR := "res://src/assets/models/"
 const PILLAR_SHADER := preload("res://src/models/pillar.gdshader")
+## Procedural hand scene by placeholder name with "/" replaced by "_", e.g. hand_sweep-lvl1.
+const PROCEDURAL_HAND_SCENE := "res://src/assets/models/procedural/hands/%s.tscn"
+## Which way a hand that does not move faces in its own space: its leading side towards the
+## camera, so it reaches from the players' side of the board.
+const HAND_DEFAULT_FACING := Vector3.BACK
 ## Outline thickness in metres, about one screen pixel cell at each phase's zoom.
 const OUTLINE_WIDTH_BOARD := 0.05
 const OUTLINE_WIDTH_FIELD := 0.12
@@ -16,6 +24,8 @@ static var _real_models: Dictionary = {}
 static var _meshes: Dictionary = {}
 ## The one material all pillars share; brightness is a per-instance shader parameter.
 static var _pillar_material: ShaderMaterial
+## Board tile materials by colour; tiles are never brightened, so they share them.
+static var _tile_materials: Dictionary = {}
 
 
 ## Builds a placeholder (or the real model, if present) for `placeholder_name`.
@@ -55,6 +65,37 @@ static func _find_real_model(placeholder_name: String) -> PackedScene:
 	return null
 
 
+## A model from a procedural `mesh` with its origin at the centre of its base, or the real model
+## for `placeholder_name` if there is one. Built like `make`, so set_brightness works on it.
+static func _mesh_model(placeholder_name: String, mesh: Mesh, material: Material) -> Node3D:
+	var real := try_real_model(placeholder_name)
+	if real != null:
+		return real
+	var root := Node3D.new()
+	root.name = placeholder_name.replace("/", "_")
+	var body := MeshInstance3D.new()
+	body.name = "Body"
+	body.mesh = mesh
+	body.material_override = material
+	root.add_child(body)
+	return root
+
+
+static func _plain_material(colour: Color) -> StandardMaterial3D:
+	var material := StandardMaterial3D.new()
+	material.albedo_color = colour
+	material.roughness = 0.9
+	return material
+
+
+## Procedural meshes every model of that kind shares: "king" or "pawn".
+static func _procedural_mesh(kind: String) -> Mesh:
+	var key := "procedural:" + kind
+	if not _meshes.has(key):
+		_meshes[key] = KingMesh.build() if kind == "king" else PawnMesh.build()
+	return _meshes[key] as Mesh
+
+
 static func _mesh(shape: String, size: Vector3) -> Mesh:
 	var key := "%s:%s" % [shape, size]
 	if _meshes.has(key):
@@ -85,8 +126,11 @@ static func set_brightness(model: Node3D, brightness: float) -> void:
 	if body != null and body.material_override is ShaderMaterial:
 		body.set_instance_shader_parameter("brightness", brightness)
 		return
-	if body != null and body.material_override is StandardMaterial3D:
-		var material := body.material_override as StandardMaterial3D
+	# Models of several parts (procedural hands) keep the material all parts share as metadata.
+	var material: StandardMaterial3D = model.get_meta("material") as StandardMaterial3D if model.has_meta("material") else null
+	if material == null and body != null:
+		material = body.material_override as StandardMaterial3D
+	if material != null:
 		if not model.has_meta("base_colour"):
 			model.set_meta("base_colour", material.albedo_color)
 		var base: Color = model.get_meta("base_colour")
@@ -117,6 +161,8 @@ static func add_outline(model: Node3D, width: float = OUTLINE_WIDTH_FIELD) -> vo
 	for source in meshes:
 		if source.mesh == null:
 			continue
+		# The hull is grown in the mesh's own space, so undo the scale between it and the model.
+		var local_width := width / _scale_within(model, source)
 		var bounds := source.mesh.get_aabb()
 		var hull := MeshInstance3D.new()
 		hull.name = "Outline"
@@ -126,7 +172,7 @@ static func add_outline(model: Node3D, width: float = OUTLINE_WIDTH_FIELD) -> vo
 		var grow := Vector3.ONE
 		for axis in range(3):
 			if bounds.size[axis] > 0.001:
-				grow[axis] = (bounds.size[axis] + 2.0 * width) / bounds.size[axis]
+				grow[axis] = (bounds.size[axis] + 2.0 * local_width) / bounds.size[axis]
 		var centre := bounds.get_center()
 		hull.transform = Transform3D(Basis.from_scale(grow), centre - centre * grow)
 		source.add_child(hull)
@@ -142,6 +188,17 @@ static func remove_outline(model: Node3D) -> void:
 		for child in source.get_children():
 			if child is MeshInstance3D and child.name == "Outline":
 				child.queue_free()
+
+
+## The uniform scale `node` is drawn at relative to `model`, counting `node`'s own scale.
+static func _scale_within(model: Node3D, node: Node3D) -> float:
+	var scale := 1.0
+	var current: Node = node
+	while current != null and current != model:
+		if current is Node3D:
+			scale *= (current as Node3D).transform.basis.get_scale().x
+		current = current.get_parent()
+	return maxf(scale, 0.001)
 
 
 static func _collect_meshes(node: Node, result: Array[MeshInstance3D]) -> void:
@@ -199,7 +256,7 @@ static func set_shadow_strength(patch: MeshInstance3D, alpha: float) -> void:
 
 static func king(is_white: bool) -> Node3D:
 	var colour := Palette.KING_WHITE_SIDE if is_white else Palette.KING_BLACK_SIDE
-	var model := make("king_white" if is_white else "king_black", "capsule", Vector3(0.5, 0.9, 0.5), colour)
+	var model := _mesh_model("king_white" if is_white else "king_black", _procedural_mesh("king"), _plain_material(colour))
 	# A faint self-light lifts the king above the surfaces around it after the palette mapping.
 	var body := model.get_node_or_null("Body") as MeshInstance3D
 	if body != null and body.material_override is StandardMaterial3D:
@@ -210,22 +267,63 @@ static func king(is_white: bool) -> Node3D:
 	return model
 
 
-static func hand(asset_label: String, size: Vector3 = Vector3(1.0, 0.5, 1.0)) -> Node3D:
-	var model := make(asset_label, "box", size, Palette.HAND)
+## A hand for `asset_label` (e.g. "hand/sweep-lvl1") filling the footprint `size` (x, height, z).
+## `facing` is the direction it moves or reaches in, in its own space: the procedural hand turns
+## its leading side (the palm of a sweep, the fingertips of the others) that way. Without one it
+## faces HAND_DEFAULT_FACING.
+static func hand(asset_label: String, size: Vector3 = Vector3(1.0, 0.5, 1.0), facing: Vector3 = Vector3.ZERO) -> Node3D:
+	var model := try_real_model(asset_label)
+	if model == null:
+		model = _procedural_hand(asset_label, size, facing)
+	if model == null:
+		model = make(asset_label, "box", size, Palette.HAND)
 	model.set_meta("glow", true)
 	set_brightness(model, 1.0)
 	return model
+
+
+## The procedural hand scene for `asset_label`, scaled evenly to fit the footprint `size` and
+## turned towards `facing`, or null if there is no such scene.
+static func _procedural_hand(asset_label: String, size: Vector3, facing: Vector3) -> Node3D:
+	var path := PROCEDURAL_HAND_SCENE % asset_label.replace("/", "_")
+	if not ResourceLoader.exists(path):
+		return null
+	var hand_model := (load(path) as PackedScene).instantiate() as ProceduralHand
+	if hand_model == null:
+		return null
+	var heading := facing if facing.length_squared() > 1e-6 else HAND_DEFAULT_FACING
+	var front := HandRig.front(hand_model.pose)
+	var turn := Basis(Vector3.UP, atan2(heading.x, heading.z) - atan2(front.x, front.z))
+	var bounds := MeshBuilder.node_bounds(hand_model, Transform3D(turn, Vector3.ZERO))
+	var fit := minf(size.x / maxf(bounds.size.x, 0.01), size.z / maxf(bounds.size.z, 0.01))
+	hand_model.transform = Transform3D(turn.scaled(Vector3.ONE * fit), Vector3.ZERO)
+	var root := Node3D.new()
+	root.name = asset_label.replace("/", "_")
+	root.add_child(hand_model)
+	var material := _plain_material(Palette.HAND)
+	var meshes: Array[MeshInstance3D] = []
+	_collect_meshes(hand_model, meshes)
+	for part in meshes:
+		part.material_override = material
+	root.set_meta("material", material)
+	return root
 
 
 static func guiding_hand() -> Node3D:
-	var model := make("hand/guiding-missile", "box", Vector3(1.2, 0.8, 1.2), Palette.HAND)
-	model.set_meta("glow", true)
-	set_brightness(model, 1.0)
-	return model
+	# The guiding hand turns its own +Z to its heading, so it reaches along +Z.
+	return hand("hand/guiding-missile", Vector3(1.2, 0.8, 1.2), Vector3.BACK)
 
 
-static func tile(is_light: bool) -> Node3D:
-	return make("tile_light" if is_light else "tile_dark", "box", Vector3(0.98, 0.2, 0.98), Palette.TILE_LIGHT if is_light else Palette.TILE_DARK)
+## A worn board tile; `wear_seed` picks its chips, cuts and shading (random if negative).
+static func tile(is_light: bool, wear_seed: int = -1) -> Node3D:
+	var colour := Palette.TILE_LIGHT if is_light else Palette.TILE_DARK
+	if not _tile_materials.has(colour):
+		var material := _plain_material(colour)
+		# The tile mesh darkens some of its pieces through vertex colours.
+		material.vertex_color_use_as_albedo = true
+		_tile_materials[colour] = material
+	var seed_value := wear_seed if wear_seed >= 0 else randi()
+	return _mesh_model("tile_light" if is_light else "tile_dark", TileMesh.build(seed_value), _tile_materials[colour])
 
 
 ## A cube-like pillar: `width` is the tile size in metres (a small gap leaves visible seams),
@@ -282,5 +380,6 @@ static func silhouette(side: String) -> Node3D:
 	return make("silhouette_" + side, "capsule", Vector3(2.4, 5.0, 2.4), Palette.PROP.darkened(0.7))
 
 
+## The opening cutscene's surviving pieces, which are pawns.
 static func chess_piece(piece_name: String) -> Node3D:
-	return make("piece_" + piece_name, "cylinder", Vector3(0.5, 0.9, 0.5), Palette.PROP)
+	return _mesh_model("piece_" + piece_name, _procedural_mesh("pawn"), _plain_material(Palette.PROP))

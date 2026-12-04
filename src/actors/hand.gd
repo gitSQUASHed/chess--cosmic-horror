@@ -164,7 +164,9 @@ func _build_nodes() -> void:
 	if definition.shows_hand:
 		# A blocking hand stands as tall as its blocking volume, so it reads as a wall.
 		var height := AttackDefinition.VOLUME_HEIGHT if definition.blocks_movement else 0.3
-		_visual = Placeholders.hand(definition.placeholder_name(), Vector3(volume.x, height, volume.z))
+		# The hand leads with its striking side in the direction it moves, in this node's space.
+		var facing := Basis(Vector3.UP, _command.heading).inverse() * definition.active_velocity(_command)
+		_visual = Placeholders.hand(definition.placeholder_name(), Vector3(volume.x, height, volume.z), facing)
 		Placeholders.add_outline(_visual, outline_width)
 		add_child(_visual)
 	if definition.from_above:

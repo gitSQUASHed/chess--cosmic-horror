@@ -53,6 +53,8 @@ const WRIST_RADII := Vector2(0.13, 0.12)
 ## - thumb: direction of each thumb bone, from root to tip
 ## - wrist: direction the wrist leaves the hand in
 ## - turn: rotation of the whole hand in degrees (x tips the fingers down, z rolls it sideways)
+## - front (optional): the side that leads when the hand moves or reaches, -Z (the fingertips)
+##   if missing
 const POSES := {
 	"rest": {
 		"bends": [12.0, 38.0, 32.0],
@@ -68,6 +70,7 @@ const POSES := {
 		"thumb": [Vector3(-0.6, -0.3, -0.75), Vector3(-0.3, -0.3, -0.9), Vector3(-0.1, -0.3, -0.95)],
 		"wrist": Vector3(0.0, 0.0, 1.0),
 		"turn": Vector3(0.0, 0.0, -90.0),
+		"front": Vector3(-1.0, 0.0, 0.0),
 	},
 	# A fist falling knuckles first, the wrist pointing up.
 	"punch": {
@@ -109,6 +112,12 @@ const POSE_ALIASES := {
 }
 
 
+## The side of the posed hand that leads when it moves or reaches, on the ground plane.
+static func front(pose_name: String) -> Vector3:
+	var pose: Dictionary = POSES.get(POSE_ALIASES.get(pose_name, pose_name), POSES["rest"])
+	return pose.get("front", Vector3.FORWARD)
+
+
 ## Builds the hand in `pose_name` at upgrade `level`, turned and moved so that its lowest point
 ## is on the ground and the centre of the hand (without the wrist) is over the origin.
 static func build(pose_name: String, level: int = 1) -> Node3D:
@@ -130,8 +139,8 @@ static func build(pose_name: String, level: int = 1) -> Node3D:
 
 	var turn: Vector3 = pose["turn"]
 	var turned := Transform3D(Basis.from_scale(Vector3.ONE * size) * Basis.from_euler(turn * (PI / 180.0)), Vector3.ZERO)
-	var offset := MeshBuilder.ground_offset(_bounds(pivot, turned, "Wrist"))
-	offset.y = -_bounds(pivot, turned, "").position.y
+	var offset := MeshBuilder.ground_offset(MeshBuilder.node_bounds(pivot, turned, "Wrist"))
+	offset.y = -MeshBuilder.node_bounds(pivot, turned).position.y
 	pivot.transform = Transform3D(turned.basis, offset)
 	return pivot
 
@@ -226,26 +235,3 @@ static func _palm_mesh() -> ArrayMesh:
 static func _basis_toward(direction: Vector3) -> Basis:
 	var up := Vector3.UP if absf(direction.dot(Vector3.UP)) < 0.99 else Vector3.BACK
 	return Basis.looking_at(direction, up)
-
-
-## Bounds of every mesh vertex under `node`, seen through `parent`, leaving out the child
-## named `skip` and everything under it.
-static func _bounds(node: Node3D, parent: Transform3D, skip: String) -> AABB:
-	var points: Array[Vector3] = []
-	_collect_points(node, parent, skip, points)
-	var box := AABB(points[0], Vector3.ZERO)
-	for point in points:
-		box = box.expand(point)
-	return box
-
-
-static func _collect_points(node: Node3D, parent: Transform3D, skip: String, points: Array[Vector3]) -> void:
-	var place := parent * node.transform
-	var part := node as MeshInstance3D
-	if part != null and part.mesh != null:
-		var vertices: PackedVector3Array = part.mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]
-		for vertex in vertices:
-			points.append(place * vertex)
-	for child in node.get_children():
-		if child is Node3D and child.name != skip:
-			_collect_points(child as Node3D, place, skip, points)

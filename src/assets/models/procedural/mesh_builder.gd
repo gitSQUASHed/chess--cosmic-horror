@@ -163,6 +163,31 @@ func add_prism(outline: PackedVector2Array, bottom: float, top: float) -> void:
 		add_triangle_facing(a, c, d, outward)
 
 
+## Bounds of every mesh vertex under `node`, seen through `parent`, leaving out any child
+## named `skip` and everything under it.
+static func node_bounds(node: Node3D, parent: Transform3D = Transform3D.IDENTITY, skip: String = "") -> AABB:
+	var points: Array[Vector3] = []
+	_collect_points(node, parent, skip, points)
+	if points.is_empty():
+		return AABB()
+	var box := AABB(points[0], Vector3.ZERO)
+	for point in points:
+		box = box.expand(point)
+	return box
+
+
+static func _collect_points(node: Node3D, parent: Transform3D, skip: String, points: Array[Vector3]) -> void:
+	var place := parent * node.transform
+	var part := node as MeshInstance3D
+	if part != null and part.mesh != null:
+		var vertices: PackedVector3Array = part.mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]
+		for vertex in vertices:
+			points.append(place * vertex)
+	for child in node.get_children():
+		if child is Node3D and child.name != skip:
+			_collect_points(child as Node3D, place, skip, points)
+
+
 static func _signed_area(outline: PackedVector2Array) -> float:
 	var area := 0.0
 	for index in range(outline.size()):

@@ -1,6 +1,6 @@
 # Models
 
-Drop a model here and it replaces the matching coloured placeholder. No code change is needed.
+Drop a model here and it replaces the matching procedural model or coloured placeholder. No code change is needed.
 
 ## File names
 
@@ -22,11 +22,11 @@ Actions: `sweep`, `punch`, `swipe`, `void-removal`, `smash`. The opening cutscen
 
 - The model origin is the centre of its base on the ground. Hands stand on the ground at their origin; top-down hands drop in from above when they attack.
 - Physics shapes are not part of the models. Gameplay volumes come from the attack definitions.
-- If a file is missing or fails to load, the named placeholder is used.
+- If a file is missing or fails to load, the procedural model (king, pieces, board tiles, hands) or the coloured placeholder is used.
 
 ## Procedural models
 
-`procedural/` builds low-poly models in code. They do not replace any placeholder yet.
+`procedural/` builds low-poly models in code. `Placeholders` uses them for the king, the opening cutscene's pawns, the board tiles (each with a random wear seed per run) and every visible hand. It scales a hand evenly to fit its attack footprint and turns its leading side (`front` in `HandRig.POSES`) the way it moves; still hands reach towards the camera.
 
 - `MeshBuilder` adds surfaces of revolution, boxes, tapered limbs and extruded outlines to one flat-shaded mesh.
 - `KingMesh.build()` and `PawnMesh.build()` turn chess pieces.
