@@ -1,0 +1,8 @@
+[gd_scene load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://src/assets/models/procedural/procedural_hand.gd" id="1_hand"]
+
+[node name="Hand" type="Node3D"]
+script = ExtResource("1_hand")
+pose = "punch"
+level = 1

@@ -1,0 +1,6 @@
+[gd_scene load_steps=2 format=3 uid="uid://bhea0abtrso7b"]
+
+[ext_resource type="Script" uid="uid://dltnv2k7be7ci" path="res://src/assets/models/procedural/model_preview.gd" id="1_preview"]
+
+[node name="ModelPreview" type="Node3D"]
+script = ExtResource("1_preview")

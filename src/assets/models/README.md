@@ -24,6 +24,17 @@ Actions: `sweep`, `punch`, `swipe`, `void-removal`, `smash`. The opening cutscen
 - Physics shapes are not part of the models. Gameplay volumes come from the attack definitions.
 - If a file is missing or fails to load, the named placeholder is used.
 
+## Procedural models
+
+`procedural/` builds low-poly models in code. They do not replace any placeholder yet.
+
+- `MeshBuilder` adds surfaces of revolution, boxes, tapered limbs and extruded outlines to one flat-shaded mesh.
+- `KingMesh.build()` and `PawnMesh.build()` turn chess pieces.
+- `TileMesh.build(seed)` makes a worn tile: chipped corners, edge bites, sometimes a cut, and a slight random darkening per piece in its vertex colours (use a material with `vertex_color_use_as_albedo`).
+- `HandRig.build(pose, level)` builds a hand as a tree of joints (`Index1` to `Index3`, `Middle…`, `Ring…`, `Little…`, `Thumb…`, each with a `Bone` mesh), so animations can bend each finger by rotating its joints. Poses are in `HandRig.POSES` (swipe uses the sweep pose); level 2 is larger, with longer, clawed fingers (`HandRig.LEVELS`). `hands/` holds one scene per pose and level, named like the real models (`hand_sweep-lvl1.tscn`, `hand_snatch.tscn`), using `ProceduralHand`, which also builds the hand in the editor.
+
+Open `procedural/model_preview.tscn` and run it with F6 to inspect everything on a board of procedural tiles: Space pauses the turning models, O toggles the in-game outline, R rolls new tiles.
+
 ## Animations
 
 Put an `AnimationPlayer` in the model with these clip names; missing clips are skipped.

@@ -18,6 +18,7 @@ Godot 4 (3D) cosmic-horror survival game: a chess king survives hands that clear
 | `src/fx/` | `screen.gdshader`, `PixelationLayer`, `ScreenEffects`, `Presets` |
 | `src/ui/` | `Textbox`, cutscenes, `CutsceneRunner`, `StubState` |
 | `src/assets/models/` | Real models (see its README for names) |
+| `src/assets/models/procedural/` | Code-built models: `MeshBuilder`, `KingMesh`, `PawnMesh`, `TileMesh`, the jointed `HandRig` with one scene per pose in `hands/`, and `model_preview.tscn` to inspect them all (run it with F6) |
 | `config/` | Editable settings, re-read at every run start (R): `attacks.cfg` switches attacks on or off per phase, `field.cfg` sets the Phase 2 field size, `schedule.cfg` sets when hands and each attack appear and upgrade, `timing.cfg` sets the cooldown, telegraph and attack-speed ramps |
 | `docs/plan/` | Product design | 
 | `docs/tasks/` | Tickets; move finished ones to `done/` |
