@@ -5,6 +5,7 @@ extends RefCounted
 ## is darkened by a small random amount, stored as vertex colour, so a material
 ## with vertex_color_use_as_albedo keeps its albedo and only darkens a little.
 ## The origin is the centre of its base; it is 0.98 m square and 0.2 m tall, like the placeholder.
+## `scale` and `height` make larger worn blocks from the same wear, such as Phase 2 pillars.
 
 const SIZE := 0.98
 const HEIGHT := 0.2
@@ -21,8 +22,9 @@ const CUT_SINK := 0.025
 const MAX_DARKENING := 0.08
 
 
-## The same seed always gives the same tile.
-static func build(seed_value: int) -> ArrayMesh:
+## The same seed always gives the same tile. `scale` scales its width and wear, `height` is
+## its height.
+static func build(seed_value: int, scale: float = 1.0, height: float = HEIGHT) -> ArrayMesh:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = seed_value
 	var outline := _worn_outline(rng)
@@ -33,8 +35,11 @@ static func build(seed_value: int) -> ArrayMesh:
 	for index in range(pieces.size()):
 		var shade := 1.0 - rng.randf() * MAX_DARKENING
 		builder.colour = Color(shade, shade, shade)
-		var top := HEIGHT - (rng.randf() * CUT_SINK if index > 0 else 0.0)
-		builder.add_prism(pieces[index], 0.0, top)
+		var top := height - (rng.randf() * CUT_SINK * scale if index > 0 else 0.0)
+		var scaled := PackedVector2Array()
+		for point in pieces[index]:
+			scaled.append(point * scale)
+		builder.add_prism(scaled, 0.0, top)
 	return builder.commit()
 
 

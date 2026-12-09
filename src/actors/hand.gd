@@ -4,11 +4,13 @@ extends Node3D
 ## (telegraph, act, recover) and reports back. It knows nothing about scheduling, cooldowns or
 ## other hands; Hands decides that.
 ##
-## Hands stand directly on the field. During the telegraph a ground hand (sweep, swipe) already
-## stands where it will act; a top-down hand (punch, smash) stays hidden and only its outlined
-## shadow marks where it lands. It then falls from above the top of the screen (DROPPING);
-## shadow and outline vanish when it lands, and the action becomes active. There are no other
-## warnings.
+## Hands stand directly on the field. A command with an entry point (Phase 1: the players behind
+## the board) first moves the hand from there to its place (APPROACHING) and back afterwards
+## (RETREATING); a top-down hand rises out of the frame instead of reaching its place. During
+## the telegraph a ground hand (sweep, swipe) already stands where it will act; a top-down hand
+## (punch, smash) stays hidden and only its soft shadow marks where it lands, growing darker and
+## sharper. It then falls from above the top of the screen (DROPPING); the shadow vanishes when
+## it lands, and the action becomes active. There are no other warnings.
 ##
 ## Physics: an Area3D on the hand_danger layer tagged with its effect. A top-down hand crushes
 ## while falling (the area moves down with it, so it crushes what it falls on); a ground hand
@@ -20,7 +22,7 @@ signal action_became_active(hand: Hand, command: HandCommand)
 signal action_finished(hand: Hand, command: HandCommand)
 signal command_refused(hand: Hand, command: HandCommand)
 
-enum State { IDLE, EMERGING, DROPPING, ACTIVE, RECOVERING }
+enum State { IDLE, APPROACHING, EMERGING, DROPPING, ACTIVE, RECOVERING, RETREATING }
 
 ## Top-down hands fall from this many tiles up, which is above the top of the screen in both
 ## phases.
@@ -31,9 +33,11 @@ const DROP_SECONDS := 0.35
 ## physics frame near its end, so the moving crush volume alone can skip past the king; this
 ## window makes the landing itself always count.
 const IMPACT_SECONDS := 0.12
-## Shadow opacity at the start and end of the telegraph.
-const SHADOW_FAINT := 0.35
-const SHADOW_FULL := 0.85
+## Seconds the way from the entry point to the hand's place and back takes at speed scale 1.
+const APPROACH_SECONDS := 0.7
+const RETREAT_SECONDS := 0.6
+## How high the hand arcs on its way, in tiles.
+const PATH_ARC_TILES := 1.5
 
 var state: State = State.IDLE
 ## Phase 2: the hand is only drawn within `cull_radius` metres (horizontally) of this node, so
@@ -51,6 +55,9 @@ var _danger: Area3D
 var _wall: StaticBody3D
 var _danger_shape: CollisionShape3D
 var _wall_shape: CollisionShape3D
+## Start and end of the current approach or retreat.
+var _path_from := Vector3.ZERO
+var _path_to := Vector3.ZERO
 
 
 func _ready() -> void:
@@ -78,7 +85,14 @@ func execute(command: HandCommand) -> bool:
 	_command = command
 	_build_nodes()
 	rotation.y = command.heading
-	_enter(State.EMERGING)
+	if command.has_entry:
+		_path_from = command.entry
+		_path_to = _ground(command.definition.rest_position(command))
+		if command.definition.from_above:
+			_path_to += Vector3.UP * DROP_TILES * command.tile_size
+		_enter(State.APPROACHING)
+	else:
+		_enter(State.EMERGING)
 	action_started.emit(self, command)
 	return true
 
@@ -96,6 +110,9 @@ func tick(delta: float) -> void:
 		return
 	_elapsed += delta
 	match state:
+		State.APPROACHING:
+			if _elapsed >= _path_time(APPROACH_SECONDS):
+				_enter(State.EMERGING)
 		State.EMERGING:
 			if _elapsed >= _command.telegraph_time:
 				if _command.definition.from_above:
@@ -114,11 +131,28 @@ func tick(delta: float) -> void:
 				_enter(State.RECOVERING)
 		State.RECOVERING:
 			if _elapsed >= _command.recovery_time():
-				var finished_command := _command
-				_finish()
-				action_finished.emit(self, finished_command)
+				if _command.has_entry:
+					_path_from = position
+					_path_to = _command.entry
+					_enter(State.RETREATING)
+				else:
+					_end_action()
+					return
+		State.RETREATING:
+			if _elapsed >= _path_time(RETREAT_SECONDS):
+				_end_action()
 				return
 	_update_visual()
+
+
+func _end_action() -> void:
+	var finished_command := _command
+	_finish()
+	action_finished.emit(self, finished_command)
+
+
+func _path_time(seconds: float) -> float:
+	return seconds / _command.speed_scale
 
 
 func _enter(new_state: State) -> void:
@@ -170,7 +204,7 @@ func _build_nodes() -> void:
 		Placeholders.add_outline(_visual, outline_width)
 		add_child(_visual)
 	if definition.from_above:
-		_shadow = Placeholders.shadow(Vector2(volume.x, volume.z), outline_width)
+		_shadow = Placeholders.shadow(Vector2(volume.x, volume.z))
 		add_child(_shadow)
 	if definition.damages or definition.pushes:
 		_danger_shape = _make_shape(definition)
@@ -206,18 +240,22 @@ func _update_visual() -> void:
 	var definition := _command.definition
 	var drop := 0.0
 	match state:
+		State.APPROACHING, State.RETREATING:
+			var seconds := APPROACH_SECONDS if state == State.APPROACHING else RETREAT_SECONDS
+			var t := clampf(_elapsed / _path_time(seconds), 0.0, 1.0)
+			var eased := t * t * (3.0 - 2.0 * t)
+			position = _path_from.lerp(_path_to, eased) + Vector3.UP * PATH_ARC_TILES * _command.tile_size * sin(PI * t)
 		State.EMERGING:
 			position = _ground(definition.rest_position(_command))
 			if _shadow != null:
-				var progress := clampf(_elapsed / maxf(_command.telegraph_time, 0.001), 0.0, 1.0)
-				Placeholders.set_shadow_strength(_shadow, lerpf(SHADOW_FAINT, SHADOW_FULL, progress))
+				Placeholders.set_shadow_strength(_shadow, clampf(_elapsed / maxf(_command.telegraph_time, 0.001), 0.0, 1.0))
 		State.DROPPING:
 			position = _ground(definition.rest_position(_command))
 			# Accelerating fall onto the shadow.
 			var fall := clampf(_elapsed / _drop_time(), 0.0, 1.0)
 			drop = DROP_TILES * _command.tile_size * (1.0 - fall * fall)
 			if _shadow != null:
-				Placeholders.set_shadow_strength(_shadow, SHADOW_FULL)
+				Placeholders.set_shadow_strength(_shadow, 1.0)
 		State.ACTIVE:
 			position = _ground(definition.active_position(_command, _elapsed))
 		State.RECOVERING:

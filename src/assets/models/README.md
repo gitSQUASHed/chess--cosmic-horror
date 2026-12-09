@@ -26,12 +26,14 @@ Actions: `sweep`, `punch`, `swipe`, `void-removal`, `smash`. The opening cutscen
 
 ## Procedural models
 
-`procedural/` builds low-poly models in code. `Placeholders` uses them for the king, the opening cutscene's pawns, the board tiles (each with a random wear seed per run) and every visible hand. It scales a hand evenly to fit its attack footprint and turns its leading side (`front` in `HandRig.POSES`) the way it moves; still hands reach towards the camera.
+`procedural/` builds low-poly models in code, and `Placeholders` uses them for every model: the king, the opening cutscene's pawns, the board tiles (each with a random wear seed per run), the Phase 2 pillars (one of `Placeholders.PILLAR_VARIANTS` worn shapes per tile), the players, the clock and every visible hand. It scales a hand evenly to fit its attack footprint and turns its leading side (`front` in `HandRig.POSES`) the way it moves; still hands reach towards the camera. Every hand carries an `OmniLight3D` named `Glow`.
 
 - `MeshBuilder` adds surfaces of revolution, boxes, tapered limbs and extruded outlines to one flat-shaded mesh.
 - `KingMesh.build()` and `PawnMesh.build()` turn chess pieces.
-- `TileMesh.build(seed)` makes a worn tile: chipped corners, edge bites, sometimes a cut, and a slight random darkening per piece in its vertex colours (use a material with `vertex_color_use_as_albedo`).
-- `HandRig.build(pose, level)` builds a hand as a tree of joints (`Index1` to `Index3`, `Middle…`, `Ring…`, `Little…`, `Thumb…`, each with a `Bone` mesh), so animations can bend each finger by rotating its joints. Poses are in `HandRig.POSES` (swipe uses the sweep pose); level 2 is larger, with longer, clawed fingers (`HandRig.LEVELS`). `hands/` holds one scene per pose and level, named like the real models (`hand_sweep-lvl1.tscn`, `hand_snatch.tscn`), using `ProceduralHand`, which also builds the hand in the editor.
+- `SilhouetteMesh.build(variant)` is a huge seated player facing the board; `ClockMesh.build()` the chess clock.
+- `TileMesh.build(seed, scale, height)` makes a worn tile or pillar: chipped corners, edge bites, sometimes a cut, and a slight random darkening per piece in its vertex colours (use a material with `vertex_color_use_as_albedo`).
+- `HandRig.build(pose, level)` builds a hand as a tree of joints (`Index1` to `Index3`, `Middle…`, `Ring…`, `Little…`, `Thumb…`, each with a `Bone` mesh), so animations can bend each finger by rotating its joints. Poses are in `HandRig.POSES` (swipe uses the sweep pose); level 2 is larger, with longer, clawed fingers (`HandRig.LEVELS`). `hands/` holds one scene per pose and level, named like the real models (`hand_sweep-lvl1.tscn`, `hand_snatch.tscn`), using `ProceduralHand`, which also builds the hand in the editor. `HandRig` builds each pose and level once and instances it afterwards.
+- `ProceduralAnimations` makes the clips below for the king and every hand: hands bend their finger joints, the king bobs, hops, waddles and stretches. A hand scene with its own `AnimationPlayer` keeps it instead.
 
 Open `procedural/model_preview.tscn` and run it with F6 to inspect everything on a board of procedural tiles: Space pauses the turning models, O toggles the in-game outline, R rolls new tiles.
 
@@ -39,5 +41,5 @@ Open `procedural/model_preview.tscn` and run it with F6 to inspect everything on
 
 Put an `AnimationPlayer` in the model with these clip names; missing clips are skipped.
 
-- Hands: `emerging`, `dropping` (top-down hands falling in), `active`, `recovering` (loop `idle` is not used).
+- Hands: `approaching` (Phase 1: from the player to its place), `emerging`, `dropping` (top-down hands falling in), `active`, `recovering`, `retreating` (Phase 1: back to the player). Loop `idle` is not used.
 - King: `idle`, `move` (Phase 1), `walk`, `jump` (Phase 2).

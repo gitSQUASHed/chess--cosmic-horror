@@ -31,8 +31,12 @@ var cull_center: Node3D
 var cull_radius := 0.0
 ## Phase 2 rule: two simultaneous actions may not share an anchor tile.
 var forbid_shared_centers := false
-## Phase 2: returns a placement for the request, or null to use the board placement.
+## Phase 2: called with (definition, hand index, combo role) and returns a placement for the
+## request, or null to use the board placement. The role is "" outside a combo.
 var placement_override: Callable = Callable()
+## Phase 1: where hands come from (the players). Each action starts and ends at the nearest one;
+## without entry points hands appear in place.
+var entry_points: Array[Vector3] = []
 
 var rng: RandomNumberGenerator
 
@@ -67,6 +71,14 @@ func set_hand_count(count: int, new_hand_delay: float = 1.0) -> void:
 
 func request(kind: String, level: int) -> void:
 	_queue.append({"kind": kind, "level": level})
+
+
+## A planned combination: up to MAX_COMBO_HANDS actions that start together once enough hands
+## are free. Each entry is {"kind", "level", "role"}; the role tells the placement what part the
+## action plays. While a combo waits at the front of the queue, no single request starts, so
+## free hands gather for it.
+func request_combo(entries: Array[Dictionary]) -> void:
+	_queue.append({"combo": entries.slice(0, MAX_COMBO_HANDS)})
 
 
 func queue_size() -> int:
@@ -128,22 +140,86 @@ func _on_action_finished(hand: Hand, _command: HandCommand) -> void:
 
 
 func _assign_requests() -> void:
+	if not _queue.is_empty() and _queue[0].has("combo"):
+		_start_combo()
+		return
 	for index in range(_hands.size()):
-		var hand := _hands[index]
-		if hand.is_busy() or _cooldowns[index] > 0.0:
+		if not _is_free(index):
 			continue
 		for queue_index in range(_queue.size()):
+			if _queue[queue_index].has("combo"):
+				break
 			var command := _place(_queue[queue_index], index)
 			if command == null:
 				continue
 			if forbid_shared_centers and _shares_center(command):
 				continue
+			# The request stays queued and is placed afresh on the next tick.
+			if _lands_on_taken_tiles(command):
+				continue
 			_queue.remove_at(queue_index)
-			hand.outline_width = outline_width
-			hand.cull_center = cull_center
-			hand.cull_radius = cull_radius
-			hand.execute(command)
+			_run(index, command)
 			break
+
+
+func _is_free(index: int) -> bool:
+	return not _hands[index].is_busy() and _cooldowns[index] <= 0.0
+
+
+## Starts the combo at the front of the queue once a free hand is ready for each of its parts.
+func _start_combo() -> void:
+	var parts: Array = _queue[0]["combo"]
+	var free: Array[int] = []
+	for index in range(_hands.size()):
+		if _is_free(index):
+			free.append(index)
+	if free.size() < parts.size():
+		return
+	_queue.remove_at(0)
+	for part in range(parts.size()):
+		var command := _place(parts[part], free[part])
+		# A part that would land on another hand's tiles is dropped; the rest still run.
+		if command != null and not _lands_on_taken_tiles(command):
+			_run(free[part], command)
+
+
+func _run(index: int, command: HandCommand) -> void:
+	var hand := _hands[index]
+	hand.outline_width = outline_width
+	hand.cull_center = cull_center
+	hand.cull_radius = cull_radius
+	if not entry_points.is_empty():
+		command.entry = _nearest_entry(command.definition.rest_position(command))
+		command.has_entry = true
+	hand.execute(command)
+
+
+func _nearest_entry(target: Vector3) -> Vector3:
+	var best := entry_points[0]
+	for point in entry_points:
+		if point.distance_squared_to(target) < best.distance_squared_to(target):
+			best = point
+	return best
+
+
+## True if `command` is a top-down hand (punch, smash) whose square overlaps the square of
+## another top-down hand that is still coming down or standing there. Two such hands never land
+## on the same tiles.
+func _lands_on_taken_tiles(command: HandCommand) -> bool:
+	if not command.definition.from_above:
+		return false
+	var square := _landing_square(command)
+	for hand in _hands:
+		if not hand.is_busy() or hand.state == Hand.State.RETREATING:
+			continue
+		var other := hand.current_command()
+		if other.definition.from_above and square.intersects(_landing_square(other)):
+			return true
+	return false
+
+
+func _landing_square(command: HandCommand) -> Rect2i:
+	return Rect2i(command.anchor, Vector2i(command.definition.size, command.definition.size))
 
 
 func _shares_center(command: HandCommand) -> bool:
@@ -168,7 +244,7 @@ func _place(entry: Dictionary, hand_index: int) -> HandCommand:
 	var definition := AttackCatalogue.get_definition(String(entry["kind"]), int(entry["level"]))
 	var command: HandCommand = null
 	if placement_override.is_valid():
-		command = placement_override.call(definition, hand_index) as HandCommand
+		command = placement_override.call(definition, hand_index, String(entry.get("role", ""))) as HandCommand
 	if command == null:
 		command = _place_on_board(definition)
 	command.definition = definition

@@ -2,7 +2,7 @@
 
 ## Direction
 
-Use a restricted, heavily desaturated retro-green palette. Contrast relationships are more important than final colour picking. The screen shader maps scene brightness onto a ramp of four colours (void, deep, mid, light). Each phase has its own ramp in `Palette.SCREEN_PHASE_ONE` and `Palette.SCREEN_PHASE_TWO`, applied by `ScreenEffects.set_mode`.
+Use a restricted, heavily desaturated retro-green palette. Contrast relationships are more important than final colour picking. The screen shader maps scene brightness onto a ramp of four colours (void, deep, mid, light), with ordered dithering between neighbouring colours, so the final image holds only these four. Each phase has its own ramp in `Palette.SCREEN_PHASE_ONE` and `Palette.SCREEN_PHASE_TWO`, applied by `ScreenEffects.set_mode`.
 
 | Ramp | Void | Deep | Mid | Light |
 |---|---|---|---|---|

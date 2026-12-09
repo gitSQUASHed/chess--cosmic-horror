@@ -38,8 +38,11 @@ func _ready() -> void:
 	add_child(_silhouettes)
 	_hands = Hands.new()
 	_hands.setup(context.run_config.rng)
-	# Board tiles are 0.2 tall with their top at y 0.1.
-	_hands.surface_y = 0.1
+	# The board's tile tops are at y 0, where the king stands.
+	_hands.surface_y = 0.0
+	# Hands come from the players' hands resting at the board's far edge, and go back there.
+	for origin in _silhouettes.origins():
+		_hands.entry_points.append(origin + Silhouettes.HAND_REACH)
 	add_child(_hands)
 	context.effects.set_mode(ScreenEffects.Mode.PHASE_ONE)
 	_director.setup(_hands, context.run_config.rng)
@@ -47,21 +50,28 @@ func _ready() -> void:
 	_build_debug_label()
 
 
-func _process(delta: float) -> void:
+## Hands, the schedule and the king run on the physics tick, so moving hand volumes and the
+## king's collision checks stay in step whatever the frame rate.
+func _physics_process(delta: float) -> void:
+	# After the end, running hands still play out, e.g. the punch that just crushed the king lands.
+	_hands.tick(delta)
 	if _ended:
-		# Running hands play out, e.g. the punch that just crushed the king finishes landing.
-		_hands.tick(delta)
 		return
 	_director.tick(delta)
-	_hands.tick(delta)
 	_king.update(_grid_input())
+
+
+func _process(_delta: float) -> void:
+	if _ended:
+		return
 	Placeholders.set_clock_time(_clock, _format_time(Constants.PHASE_ONE_SECONDS - _director.elapsed))
-	_debug_label.text = "DEBUG phase 1  t=%s  hands=%d  queue=%d  levels sweep=%d punch=%d\nWASD/arrows move | F3 +30s | F10 hide | R restart | [ ] pixel size | F2 phase 2" % [
+	if _debug_label != null:
+		_debug_label.text = "DEBUG phase 1  t=%s  hands=%d  queue=%d  levels sweep=%d punch=%d\nWASD/arrows move | F3 +30s | F10 hide | R restart | [ ] pixel size | F2 phase 2" % [
 		_format_time(_director.elapsed), _hands.hand_count(), _hands.queue_size(), _director.level_for("sweep"), _director.level_for("punch")]
 
 
 func _unhandled_input(event: InputEvent) -> void:
-	if not (event is InputEventKey) or not event.pressed or event.echo:
+	if _debug_label == null or not (event is InputEventKey) or not event.pressed or event.echo:
 		return
 	match (event as InputEventKey).keycode:
 		KEY_F3:
@@ -97,6 +107,8 @@ func _build_edges() -> void:
 
 
 func _build_debug_label() -> void:
+	if not DebugTools.enabled():
+		return
 	var layer := CanvasLayer.new()
 	layer.layer = 120
 	add_child(layer)

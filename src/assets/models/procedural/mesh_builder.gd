@@ -105,12 +105,22 @@ func add_box(size: Vector3, place: Transform3D = Transform3D.IDENTITY) -> void:
 			half.y if (index & 2) != 0 else -half.y,
 			half.z if (index & 4) != 0 else -half.z)
 		corners.append(place * corner)
+	add_block(corners)
+
+
+## A convex block from eight corners, ordered like a box's: bit 1 of the index picks +x, bit 2
+## +y and bit 4 +z (corner 0 is left, bottom, back; corner 7 right, top, front). The corners may
+## be moved freely, e.g. to slope a face, as long as the block stays convex.
+func add_block(corners: PackedVector3Array) -> void:
+	var centre := Vector3.ZERO
+	for corner in corners:
+		centre += corner / 8.0
 	for face in [[0, 1, 3, 2], [4, 5, 7, 6], [0, 1, 5, 4], [2, 3, 7, 6], [0, 2, 6, 4], [1, 3, 7, 5]]:
 		var a := corners[face[0]]
 		var b := corners[face[1]]
 		var c := corners[face[2]]
 		var d := corners[face[3]]
-		var outward := (a + b + c + d) * 0.25 - place.origin
+		var outward := (a + b + c + d) * 0.25 - centre
 		add_triangle_facing(a, b, c, outward)
 		add_triangle_facing(a, c, d, outward)
 
@@ -167,7 +177,7 @@ func add_prism(outline: PackedVector2Array, bottom: float, top: float) -> void:
 ## named `skip` and everything under it.
 static func node_bounds(node: Node3D, parent: Transform3D = Transform3D.IDENTITY, skip: String = "") -> AABB:
 	var points: Array[Vector3] = []
-	_collect_points(node, parent, skip, points)
+	collect_points(node, parent, skip, points)
 	if points.is_empty():
 		return AABB()
 	var box := AABB(points[0], Vector3.ZERO)
@@ -176,7 +186,9 @@ static func node_bounds(node: Node3D, parent: Transform3D = Transform3D.IDENTITY
 	return box
 
 
-static func _collect_points(node: Node3D, parent: Transform3D, skip: String, points: Array[Vector3]) -> void:
+## Appends every mesh vertex under `node`, seen through `parent`, to `points`, leaving out any
+## child named `skip` and everything under it.
+static func collect_points(node: Node3D, parent: Transform3D, skip: String, points: Array[Vector3]) -> void:
 	var place := parent * node.transform
 	var part := node as MeshInstance3D
 	if part != null and part.mesh != null:
@@ -185,7 +197,7 @@ static func _collect_points(node: Node3D, parent: Transform3D, skip: String, poi
 			points.append(place * vertex)
 	for child in node.get_children():
 		if child is Node3D and child.name != skip:
-			_collect_points(child as Node3D, place, skip, points)
+			collect_points(child as Node3D, place, skip, points)
 
 
 static func _signed_area(outline: PackedVector2Array) -> float:

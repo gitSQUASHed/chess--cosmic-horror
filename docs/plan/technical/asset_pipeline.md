@@ -27,11 +27,10 @@ The Blender sprite-sheet renderer in `tools/blender/` and the sprite-sheet folde
 
 ## Decisions
 
-- **Model format and layout:** glTF (`.glb`) or Godot scenes (`.tscn`) in `src/assets/models/`, named after the placeholder they replace. See `src/assets/models/README.md` for the full name and animation clip list. A missing model falls back to a procedural model (king, pieces, board tiles, hands; built in `src/assets/models/procedural/`) or a named placeholder.
+- **Model format and layout:** glTF (`.glb`) or Godot scenes (`.tscn`) in `src/assets/models/`, named after the placeholder they replace. See `src/assets/models/README.md` for the full name and animation clip list. A missing model falls back to its procedural model (built in `src/assets/models/procedural/`), which brings procedural animation clips for the king and hands.
 - **Gameplay logic:** 3D physics drives the logic. Hands, king, pillars, and the void are bodies and areas on named collision layers (`src/core/layers.gd`). The Phase 1 king still moves between exact tiles, with a physics check at the target tile.
-- **Pixelation:** a full-resolution post-process shader on a canvas layer (`src/fx/screen.gdshader`). Pixel size is a runtime value.
+- **Pixelation:** a post-process shader on a canvas layer (`src/fx/screen.gdshader`) over a 3D view rendered at the pixel cells' resolution. Pixel size is a runtime value.
 
 ## Open questions
 
-- Final model designs and animation sets.
-- Final pixel font for the textbox (`src/assets/fonts/pixel.ttf` is picked up automatically if present).
+- Final model designs and animation sets; the procedural models and clips stand in until real ones replace them.

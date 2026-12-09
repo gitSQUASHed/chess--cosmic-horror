@@ -3,6 +3,13 @@ extends Node3D
 ## The two player silhouettes behind the board: restrained idle motion (breathing, head turns)
 ## and sparse, non-pausing background lines shown above them. Hands emerge from their positions.
 
+## How far below the board top the players sit, so their hips are under it and only torso
+## and head rise out of the void behind the board.
+const SEAT_DEPTH := 2.4
+## From a silhouette's origin to where its hands rest, at the board's far edge. Matches
+## SilhouetteMesh's hand rests.
+const HAND_REACH := Vector3(0.0, 2.9, 1.7)
+
 const LINES: Array[String] = [
 	"Did you put the pieces back?",
 	"Not yet. Just one second.",
@@ -23,10 +30,10 @@ func setup(rng: RandomNumberGenerator) -> void:
 	_rng = rng
 
 
-## World positions the hands emerge from, one per silhouette.
+## World positions of the silhouettes; hands start and end at HAND_REACH from them.
 func origins() -> Array[Vector3]:
-	# Close behind the board so their lower bodies show at the top of the Phase 1 frame.
-	return [Vector3(1.5, 0.0, -3.0), Vector3(6.5, 0.0, -3.0)]
+	# Close behind the board and sunk below it, so their torsos rise at the top of the Phase 1 frame.
+	return [Vector3(1.5, -SEAT_DEPTH, -3.0), Vector3(6.5, -SEAT_DEPTH, -3.0)]
 
 
 func _ready() -> void:
@@ -38,13 +45,14 @@ func _ready() -> void:
 		add_child(model)
 		_models.append(model)
 		var speech := Label3D.new()
-		speech.font_size = 32
+		speech.font = GameFont.get_font()
+		speech.font_size = GameFont.size(2)
 		speech.pixel_size = 0.01
 		speech.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 		speech.no_depth_test = true
 		speech.outline_size = 10
-		# In front of the visible lower body, inside the frame.
-		speech.position = positions[index] + Vector3(0.0, 0.8, 1.4)
+		# In front of the visible torso, inside the frame.
+		speech.position = positions[index] + Vector3(0.0, SEAT_DEPTH + 1.0, 1.4)
 		speech.visible = false
 		add_child(speech)
 		_speech.append(speech)
@@ -70,6 +78,7 @@ func _say_random_line() -> void:
 	var speaker := _speech[_rng.randi_range(0, _speech.size() - 1)]
 	speaker.text = LINES[line_index]
 	speaker.visible = true
-	get_tree().create_timer(3.5).timeout.connect(func() -> void:
-		if is_instance_valid(speaker):
-			speaker.visible = false)
+	# A tween of this node, so it ends with the scene instead of outliving it.
+	var tween := create_tween()
+	tween.tween_interval(3.5)
+	tween.tween_callback(speaker.hide)

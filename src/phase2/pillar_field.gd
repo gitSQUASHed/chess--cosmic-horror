@@ -26,6 +26,12 @@ const PILLAR_HEIGHT := TILE_SIZE
 ## Base height of a pillar before it rises; its top starts this far below the surface.
 const HIDDEN_Y := SURFACE_Y - PILLAR_HEIGHT - 2.0
 
+## Returned by nearest_solid when there is no solid tile in reach.
+const NO_TILE := Vector2i(2147483647, 2147483647)
+## Void removal warning: marked pillars sink this far and darken to this brightness.
+const MARK_SINK := 0.35
+const MARK_BRIGHTNESS := 0.3
+
 var seed_value := 0
 var escape_side := 1
 var reveal_radius := Constants.PILLAR_REVEAL_RADIUS
@@ -101,28 +107,36 @@ func update_around(center: Vector3) -> void:
 			_sink(cell)
 
 
-## Void removal warning: the pillars in the square go completely dark with a white outline
-## until remove_area pulls them down.
+## Void removal warning: the pillars in the square start to give way, sinking a little and
+## darkening until remove_area pulls them down. Pillars of the safe route never give way.
 func mark_area(first_tile: Vector2i, size: int) -> void:
 	for x in range(first_tile.x, first_tile.x + size):
 		for z in range(first_tile.y, first_tile.y + size):
 			var cell := Vector2i(x, z)
-			if not _pillars.has(cell):
+			if not _pillars.has(cell) or is_protected(cell):
 				continue
 			var pillar := _pillars[cell] as Node3D
 			pillar.set_meta("marked", true)
-			Placeholders.set_brightness(pillar, 0.0)
-			Placeholders.add_outline(pillar)
+			var tween := _tween_pillar(pillar).set_parallel(true)
+			tween.tween_property(pillar, "position:y", SURFACE_Y - PILLAR_HEIGHT - MARK_SINK, 0.8).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_QUAD)
+			tween.tween_method(func(value: float) -> void: Placeholders.set_brightness(pillar, value), 1.0, MARK_BRIGHTNESS, 0.8)
 
 
-## Permanently removes a square of tiles (void removal and punch).
+## Permanently removes a square of tiles (void removal and smash), except the safe route.
 func remove_area(first_tile: Vector2i, size: int) -> void:
 	for x in range(first_tile.x, first_tile.x + size):
 		for z in range(first_tile.y, first_tile.y + size):
 			remove_tile(Vector2i(x, z))
 
 
+## True for tiles that attacks cannot remove: the guaranteed route and the escape edge.
+func is_protected(tile: Vector2i) -> bool:
+	return _spine.has(tile) or tile.x == edge_x()
+
+
 func remove_tile(tile: Vector2i) -> void:
+	if is_protected(tile):
+		return
 	_removed[tile] = true
 	if not _pillars.has(tile):
 		return
@@ -131,9 +145,7 @@ func remove_tile(tile: Vector2i) -> void:
 	_disable_collision(pillar)
 	var tween := _tween_pillar(pillar).set_parallel(true)
 	tween.tween_property(pillar, "position:y", HIDDEN_Y - 4.0, 1.2).set_ease(Tween.EASE_IN)
-	var from_brightness := 0.0 if pillar.has_meta("marked") else 1.0
-	# The attack is happening: the dark outlined warning is no longer shown.
-	Placeholders.remove_outline(pillar)
+	var from_brightness := MARK_BRIGHTNESS if pillar.has_meta("marked") else 1.0
 	tween.tween_method(func(value: float) -> void: Placeholders.set_brightness(pillar, value), from_brightness, 0.0, 1.2)
 	tween.chain().tween_callback(_recycle.bind(pillar))
 
@@ -151,7 +163,7 @@ func _sink(cell: Vector2i) -> void:
 
 ## A fresh tween for `pillar` that replaces any still running on it (rising, sinking).
 func _tween_pillar(pillar: Node3D) -> Tween:
-	var previous := pillar.get_meta("tween", null) as Tween
+	var previous: Tween = pillar.get_meta("tween") as Tween if pillar.has_meta("tween") else null
 	if previous != null and previous.is_valid():
 		previous.kill()
 	var tween := create_tween()
@@ -178,6 +190,21 @@ func _set_collision(pillar: Node3D, enabled: bool) -> void:
 					shape.disabled = not enabled
 
 
+## The solid tile closest to `tile` within `max_radius` tiles, `tile` itself if it is solid, or
+## NO_TILE.
+func nearest_solid(tile: Vector2i, max_radius: int) -> Vector2i:
+	var best := NO_TILE
+	var best_distance := INF
+	for x in range(tile.x - max_radius, tile.x + max_radius + 1):
+		for z in range(tile.y - max_radius, tile.y + max_radius + 1):
+			var cell := Vector2i(x, z)
+			var distance := Vector2(cell - tile).length_squared()
+			if distance < best_distance and distance <= max_radius * max_radius and is_solid(cell):
+				best = cell
+				best_distance = distance
+	return best
+
+
 func is_removed(tile: Vector2i) -> bool:
 	return _removed.has(tile)
 
@@ -199,6 +226,7 @@ func _spawn(cell: Vector2i) -> void:
 		pillar = _pool.pop_back()
 		pillar.visible = true
 		_set_collision(pillar, true)
+	Placeholders.set_pillar_variant(pillar, cell)
 	var shade := 0.82 + 0.18 * _noise(cell + Vector2i(7919, 104729))
 	Placeholders.set_brightness(pillar, shade)
 	# The pillar model's origin is its base; its top surface is at SURFACE_Y.

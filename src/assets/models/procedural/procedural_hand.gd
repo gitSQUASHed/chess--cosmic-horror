@@ -4,7 +4,8 @@ extends Node3D
 ## A hand in one pose and upgrade level, built by HandRig as soon as its pose or level is set,
 ## so an instanced scene has its meshes before it enters the tree (Placeholders measures them).
 ## Also builds in the editor. Each pose and level has its own scene in hands/, so each can get
-## its own animations.
+## its own animations: an AnimationPlayer saved in the scene is kept; without one, the hand gets
+## the procedural clips of ProceduralAnimations.
 
 @export_enum("rest", "sweep", "punch", "swipe", "smash", "snatch", "guiding-missile") var pose: String = "rest":
 	set(value):
@@ -15,6 +16,8 @@ extends Node3D
 	set(value):
 		level = value
 		_rebuild()
+
+var _procedural_player: AnimationPlayer
 
 
 func _ready() -> void:
@@ -27,4 +30,16 @@ func _rebuild() -> void:
 	if old != null:
 		remove_child(old)
 		old.free()
-	add_child(HandRig.build(pose, level))
+	var pivot := HandRig.build(pose, level)
+	add_child(pivot)
+	var player := get_node_or_null("AnimationPlayer") as AnimationPlayer
+	if player != null and player != _procedural_player:
+		return
+	if player == null:
+		player = AnimationPlayer.new()
+		player.name = "AnimationPlayer"
+		add_child(player)
+		_procedural_player = player
+	if player.has_animation_library(""):
+		player.remove_animation_library("")
+	player.add_animation_library("", ProceduralAnimations.hand_library(pivot, "%s:%d" % [pose, level]))

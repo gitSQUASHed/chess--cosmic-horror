@@ -11,10 +11,8 @@ const KING_START_TILE := Vector2i(3, 4)
 ## to stay on, and the unchanged king looks tiny against it. Attack sizes stay in tiles, and
 ## Phase 2 speeds and distances scale with this value so timing per tile stays the same.
 const PHASE2_TILE_SIZE := 2.0
-## Phase 2 guiding hands move this much faster than the base speed, to make it hectic. Phase 2
-## attack speed is set separately in config/timing.cfg.
-const PHASE2_HAND_SPEED_MULTIPLIER := 2.0
-## The king speeds up less than the hands, so they outpace him.
+## Phase 2 king speed relative to the base walking speed. Phase 2 attack speed and the guiding
+## hands' speed are set in config/timing.cfg, so the hands outpace him.
 const PHASE2_KING_SPEED_MULTIPLIER := 1.2
 ## Phase 2 camera rotation around the vertical axis. 45 makes tiles read as symmetric diamonds,
 ## as in docs/plan/style/reference/phase2_target.png.

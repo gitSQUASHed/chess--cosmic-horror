@@ -1,19 +1,32 @@
 class_name GuidingHand
 extends Node3D
 ## A guiding missile hand: a continuous pursuit entity, not a normal action. It accelerates
-## slowly to three times the king's walking speed. Its turn rate is highest when slow and
-## falls toward a minimum as it speeds up, so sharp direction changes make it overshoot.
-
-const MAX_SPEED := Phase2King.BASE_WALK_SPEED * Constants.PHASE2_HAND_SPEED_MULTIPLIER * 3.0
-## Acceleration and turn rates follow the Phase 2 hand speed multiplier, so the hand keeps the
-## same path shape, only faster.
-const ACCELERATION := 0.93 * Constants.PHASE2_TILE_SIZE * Constants.PHASE2_HAND_SPEED_MULTIPLIER * Constants.PHASE2_HAND_SPEED_MULTIPLIER
-const MIN_TURN_RATE := 0.34 * Constants.PHASE2_HAND_SPEED_MULTIPLIER
-const MAX_TURN_RATE := 1.35 * Constants.PHASE2_HAND_SPEED_MULTIPLIER
+## to a multiple of the king's walking speed. Its turn rate is highest when slow and falls
+## toward a minimum as it speeds up, so sharp direction changes make it overshoot; at top speed
+## it still turns within the revealed island, so it stays a pursuer rather than a fly-by.
+## Speed and turning come from config/timing.cfg [guiding].
 ## Distance at which the threat value reaches 1.
 const THREAT_NEAR := 1.5 * Constants.PHASE2_TILE_SIZE
 ## Distance at which the threat value reaches 0.
 const THREAT_FAR := 20.0 * Constants.PHASE2_TILE_SIZE
+
+static func max_speed() -> float:
+	return Phase2King.WALK_SPEED * float(GameConfig.value("timing", "guiding", "max_speed_factor", 3.0))
+
+
+## Metres per second gained each second, so the top speed is reached after
+## `seconds_to_max_speed`.
+static func acceleration() -> float:
+	return max_speed() / maxf(float(GameConfig.value("timing", "guiding", "seconds_to_max_speed", 4.0)), 0.01)
+
+
+## Radians per second the hand can turn at `at_speed`: from turn_rate_slow at a standstill down
+## to turn_rate_fast at top speed.
+static func turn_rate_at(at_speed: float) -> float:
+	var slow := float(GameConfig.value("timing", "guiding", "turn_rate_slow", 5.0))
+	var fast := float(GameConfig.value("timing", "guiding", "turn_rate_fast", 2.6))
+	return lerpf(slow, fast, clampf(at_speed / max_speed(), 0.0, 1.0))
+
 
 var target: Node3D
 var speed := 0.0
@@ -42,7 +55,8 @@ func setup(chase_target: Node3D, start: Vector3) -> void:
 	shape_node.position.y = 0.6
 	danger.add_child(shape_node)
 	add_child(danger)
-	var to_target := target.global_position - global_position
+	# Not in the tree yet, so measured from `start` rather than this node's global position.
+	var to_target := target.global_position - start
 	to_target.y = 0.0
 	if to_target.length() > 0.01:
 		heading = to_target.normalized()
@@ -65,8 +79,9 @@ func carry(subject: Node3D) -> void:
 
 
 func _physics_process(delta: float) -> void:
+	var top_speed := max_speed()
 	if _carrying != null:
-		speed = minf(MAX_SPEED, speed + ACCELERATION * delta)
+		speed = minf(top_speed, speed + acceleration() * delta)
 		global_position += heading * speed * delta + Vector3.UP * 2.0 * delta
 		return
 	if target == null or not is_instance_valid(target):
@@ -75,9 +90,8 @@ func _physics_process(delta: float) -> void:
 	to_target.y = 0.0
 	if to_target.length() > 0.1:
 		var angle := heading.signed_angle_to(to_target.normalized(), Vector3.UP)
-		var speed_ratio := clampf(speed / MAX_SPEED, 0.0, 1.0)
-		var turn_rate := lerpf(MAX_TURN_RATE, MIN_TURN_RATE, speed_ratio)
+		var turn_rate := turn_rate_at(speed)
 		heading = heading.rotated(Vector3.UP, clampf(angle, -turn_rate * delta, turn_rate * delta)).normalized()
-	speed = minf(MAX_SPEED, speed + ACCELERATION * delta)
+	speed = minf(top_speed, speed + acceleration() * delta)
 	global_position += heading * speed * delta
 	_visual.rotation.y = atan2(heading.x, heading.z)

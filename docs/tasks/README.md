@@ -8,12 +8,12 @@ Open tickets live in this folder. When a ticket is finished, move it to [`done/`
 
 ## Decisions
 
-- **Rendering:** Godot 3D scene. A `CanvasLayer` on top runs a full-resolution post-process shader that pixelates and applies the other screen effects. Pixel size is a runtime value.
+- **Rendering:** Godot 3D scene, rendered at the resolution of the pixel cells. A `CanvasLayer` on top runs a post-process shader that pixelates and applies the other screen effects. Pixel size is a runtime value.
 - **Logic:** 3D physics drives the logic. Hands, king, walls, pillars, and void are physics bodies and areas on named collision layers.
 - **Phase 1 king:** exact tile positions with a short move animation. The physics check happens at the target tile, so movement stays chess-rigid.
 - **Hand / Hands:** `Hand` is one hand and a simple command executor with at most one action at a time. `Hands` is the organiser: hand count, action queue, cooldowns, placement, and every coordination rule.
 - **Attack definitions** are data per action and level. Hands receive commands that reference a definition.
-- **Placeholders:** primitives with a floating name label. Hands red, king green, tiles and pillars white or gray.
+- **Models:** procedural models from `Placeholders` until real models replace them; no name labels. Hands red, king green, tiles and pillars white or gray.
 - **Camera and pixelation** are tunable runtime values (camera angle, Phase 2 rotation of 45 degrees from the reference image, pixel size).
 
 ## Tickets

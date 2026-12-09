@@ -1,21 +1,27 @@
 class_name Phase2King
 extends CharacterBody3D
-## Phase 2 king: free movement on pillar surfaces and a jump. A physics body on the king layer
-## that collides with pillars and walls. The jump keeps the current walking direction and speed
-## and can clear a narrow gap. A hurtbox Area3D detects hand danger volumes.
+## Phase 2 king: free movement on pillar surfaces and a jump with a dash. A physics body on the
+## king layer that collides with pillars and walls. The jump adds a burst of speed in the
+## direction he faces, so it clears wider gaps and gets him out of a hand's path, but it can also
+## carry him into a hole. A hurtbox Area3D detects hand danger volumes.
 
 ## A falling top-down hand flattened the king.
 signal crushed
 ## A guiding hand caught the king.
 signal grabbed(by: Node3D)
 
-## Base walking speed: 5 tiles per second. Guiding hands derive their speed from it.
+## Base walking speed: 5 tiles per second.
 const BASE_WALK_SPEED := 5.0 * Constants.PHASE2_TILE_SIZE
+## Walking speed; guiding hands derive their top speed from it.
 const WALK_SPEED := BASE_WALK_SPEED * Constants.PHASE2_KING_SPEED_MULTIPLIER
-## Vertical take-off speed and gravity: a low, quick hop of about a third of a second that
-## covers roughly two tiles at walking speed.
+## Vertical take-off speed and gravity: a low, quick hop of about a third of a second.
 const JUMP_VELOCITY := 5.0
 const GRAVITY := 30.0
+## Extra speed the jump adds in the facing direction. With walking speed the hop then covers
+## about four tiles instead of two.
+const DASH_SPEED := WALK_SPEED
+## How quickly the dash fades once he is back on the ground (per second).
+const DASH_FADE := 12.0
 
 var camera: CameraRig
 var dead := false
@@ -24,6 +30,7 @@ var _visual: Node3D
 var _facing := Vector3.FORWARD
 var _animation := ""
 var _hurtbox: Area3D
+var _dash := Vector3.ZERO
 
 
 func setup(is_white: bool, camera_rig: CameraRig) -> void:
@@ -71,9 +78,12 @@ func _physics_process(delta: float) -> void:
 	var wants_move := desired.length() > 0.1
 	# Moving hands (swipes) shove the king along; his own walking adds on top, so he can still
 	# step out of the hand's path or get shoved off the pillars into the void.
-	var horizontal := _apply_push(desired * WALK_SPEED, _push_velocity())
 	if Input.is_action_just_pressed("jump") and is_on_floor():
 		velocity.y = JUMP_VELOCITY
+		_dash = (desired.normalized() if wants_move else _facing) * DASH_SPEED
+	elif is_on_floor():
+		_dash = _dash.lerp(Vector3.ZERO, 1.0 - exp(-DASH_FADE * delta))
+	var horizontal := _apply_push(desired * WALK_SPEED + _dash, _push_velocity())
 	if wants_move:
 		_facing = desired.normalized()
 		_visual.rotation.y = atan2(_facing.x, _facing.z)

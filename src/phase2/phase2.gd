@@ -17,6 +17,13 @@ const TILE := Constants.PHASE2_TILE_SIZE
 ## Asymmetric because of perspective: the far side (up the screen) reaches farther than the near
 ## side. Derived from the Phase 2 camera pose in Constants; update both together.
 const VIEW_RECT_TILES := Rect2(-11.0, -17.0, 22.0, 25.5)
+## Placement: share of top-down attacks aimed at where the king will be (the rest close routes
+## around him), how far to look for a pillar to land on, how far beside his path combo punches
+## land, and how far ahead of him a combo swipe starts (inside the revealed island).
+const AIM_AT_KING_CHANCE := 0.5
+const SOLID_SEARCH_TILES := 3
+const FLANK_TILES := 1.5
+const CUT_START_TILES := 7.0
 
 var context: GameContext
 ## Highest threat value of all guiding hands, 0 to 1 (used by the screen effects).
@@ -75,13 +82,19 @@ func _ready() -> void:
 	_build_debug_label()
 
 
-func _process(delta: float) -> void:
+## Hands and the schedule run on the physics tick, so moving hand volumes stay in step with
+## the king's collisions whatever the frame rate.
+func _physics_process(delta: float) -> void:
+	# After the end, running hands still play out, e.g. the punch that just crushed the king lands.
+	_hands.tick(delta)
 	if _ended:
-		# Running hands play out, e.g. the punch that just crushed the king finishes landing.
-		_hands.tick(delta)
 		return
 	_director.tick(delta)
-	_hands.tick(delta)
+
+
+func _process(_delta: float) -> void:
+	if _ended:
+		return
 	_field.update_around(_king.global_position)
 	_follow_clock()
 	# Falling into a hole: the camera stays at the surface so the king visibly drops into the dark.
@@ -100,12 +113,13 @@ func _process(delta: float) -> void:
 	context.effects.set_threat(threat)
 	if Input.is_action_just_pressed("jump") and _at_escape_edge():
 		_escape()
-	_debug_label.text = "DEBUG phase 2  t=%d s  hands=%d  guiding=%d  threat=%.2f  pillars=%d  edge in %d tiles\nWASD move | Space jump (at the edge: jump down) | F3 +60s | F10 hide | R restart | [ ] pixel size" % [
+	if _debug_label != null:
+		_debug_label.text = "DEBUG phase 2  t=%d s  hands=%d  guiding=%d  threat=%.2f  pillars=%d  edge in %d tiles\nWASD move | Space jump (at the edge: jump down) | F3 +60s | F10 hide | R restart | [ ] pixel size" % [
 		int(_director.elapsed), _hands.hand_count(), _guiding.size(), threat, _field.pillar_count(), _tiles_to_edge()]
 
 
 func _unhandled_input(event: InputEvent) -> void:
-	if not (event is InputEventKey) or not event.pressed or event.echo:
+	if _debug_label == null or not (event is InputEventKey) or not event.pressed or event.echo:
 		return
 	match (event as InputEventKey).keycode:
 		KEY_F3:
@@ -123,8 +137,12 @@ func _at_escape_edge() -> bool:
 	return _tiles_to_edge() == 0 and _king.is_on_floor()
 
 
-## Camera-aligned placement for Phase 2 actions around the king.
-func _place(definition: AttackDefinition, _hand_index: int) -> HandCommand:
+## Camera-aligned placement for Phase 2 actions around the king. Top-down hands and void
+## removal aim at where the king will be when they strike, or at the ground around him to close
+## his routes, and always land on a pillar if one is near. Combo roles (see
+## Phase2Director.request_combo): "flank_left" and "flank_right" punch beside his path,
+## "cut" swipes towards him along it.
+func _place(definition: AttackDefinition, _hand_index: int, role: String = "") -> HandCommand:
 	var rng := context.run_config.rng
 	var king_position := _king.global_position
 	var right := context.camera.screen_to_world_dir(Vector2.RIGHT)
@@ -132,16 +150,57 @@ func _place(definition: AttackDefinition, _hand_index: int) -> HandCommand:
 	var command := HandCommand.new()
 	command.definition = definition
 	command.tile_size = TILE
+	var ahead := _predicted_king_position()
+	var heading := ahead - king_position
+	heading.y = 0.0
+	heading = heading.normalized() if heading.length() > 0.1 else down
+	var side := heading.cross(Vector3.UP).normalized()
+	if role == "cut":
+		_place_swipe_towards_king(command, king_position, heading)
+		return command
 	if definition.kind == "swipe":
 		_place_swipe(command, king_position, right, down, rng)
 		return command
-	var offset := Vector2(rng.randf_range(-8.0, 8.0), rng.randf_range(-5.0, 5.0))
-	if definition.kind != "punch" and rng.randf() < 0.5:
-		offset = Vector2(rng.randf_range(-1.5, 1.5), rng.randf_range(-1.5, 1.5))
-	var target := PillarField.world_to_tile(king_position + (right * offset.x + down * offset.y) * TILE)
+	var target: Vector3
+	match role:
+		"flank_left":
+			target = ahead - side * FLANK_TILES * TILE
+		"flank_right":
+			target = ahead + side * FLANK_TILES * TILE
+		_:
+			if rng.randf() < AIM_AT_KING_CHANCE:
+				target = ahead + Vector3(rng.randf_range(-1.0, 1.0), 0.0, rng.randf_range(-1.0, 1.0)) * TILE
+			else:
+				# Close a route: somewhere on a ring around the king.
+				var angle := rng.randf_range(0.0, TAU)
+				target = king_position + Vector3(cos(angle), 0.0, sin(angle)) * rng.randf_range(2.0, 5.0) * TILE
+	var tile := PillarField.world_to_tile(target)
+	var solid := _field.nearest_solid(tile, SOLID_SEARCH_TILES)
+	if solid != PillarField.NO_TILE:
+		tile = solid
 	# The square's first tile, so it covers the target tile.
-	command.anchor = target - Vector2i(int(definition.size / 2.0), int(definition.size / 2.0))
+	command.anchor = tile - Vector2i(int(definition.size / 2.0), int(definition.size / 2.0))
 	return command
+
+
+## Where the king will be when a top-down hand requested now lands: his position moved on by his
+## current velocity over the telegraph and the fall.
+func _predicted_king_position() -> Vector3:
+	var lead := _hands.telegraph_time + Hand.DROP_SECONDS / maxf(_hands.speed_scale, 0.01)
+	var velocity := _king.velocity
+	velocity.y = 0.0
+	return _king.global_position + velocity * lead
+
+
+## A swipe that starts ahead of the king on his path and slides back along it, through him.
+func _place_swipe_towards_king(command: HandCommand, king_position: Vector3, heading: Vector3) -> void:
+	var start := king_position + heading * CUT_START_TILES * TILE
+	start.y = 0.0
+	command.start = start
+	command.anchor = PillarField.world_to_tile(start)
+	command.direction = -heading
+	command.heading = atan2(command.direction.x, command.direction.z)
+	command.active_override = (CUT_START_TILES * 2.0) / AttackDefinition.SWIPE_SPEED
 
 
 ## A flat hand appears just inside the frame and slides across at any angle until it leaves it.
@@ -168,6 +227,8 @@ func _place_swipe(command: HandCommand, king_position: Vector3, right: Vector3, 
 	spot = _first_solid_spot(king_position, right, down, spot, screen_dir)
 	command.start = king_position + (right * spot.x + down * spot.y) * TILE
 	command.start.y = 0.0
+	# Its start tile is its centre for the rule that simultaneous actions do not share one.
+	command.anchor = PillarField.world_to_tile(command.start)
 	command.direction = (right * screen_dir.x + down * screen_dir.y).normalized()
 	command.heading = atan2(command.direction.x, command.direction.z)
 	var travel := _exit_distance(spot, screen_dir, VIEW_RECT_TILES) + 2.0
@@ -243,7 +304,8 @@ func _on_grabbed(by: Node3D) -> void:
 	context.camera.release()
 	var carrier := by as GuidingHand
 	if carrier != null:
-		carrier.carry(_king)
+		# The grab arrives in a physics callback, where the king's body may not change parent.
+		carrier.carry.call_deferred(_king)
 	context.pixelation.animate_pixel_size(Presets.GRAB, 1.2)
 	await get_tree().create_timer(1.2).timeout
 	if is_inside_tree():
@@ -366,6 +428,8 @@ func _stop_everything(keep_moving: Node3D = null) -> void:
 
 
 func _build_debug_label() -> void:
+	if not DebugTools.enabled():
+		return
 	var layer := CanvasLayer.new()
 	layer.layer = 120
 	add_child(layer)

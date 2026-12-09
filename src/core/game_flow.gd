@@ -1,7 +1,7 @@
 class_name GameFlow
 extends Node
 ## Runs the game in order: intro, Phase 1, transition, arrival, Phase 2, ending.
-## States change only through change_state(). Unfinished states are labelled StubStates.
+## States change only through change_state().
 
 enum State { INTRO, PHASE_ONE, TRANSITION, ARRIVAL, PHASE_TWO, ENDING }
 
@@ -57,6 +57,7 @@ func _build_stage() -> void:
 	context.camera = CameraRig.new()
 	add_child(context.camera)
 	context.pixelation = PixelationLayer.new()
+	context.pixelation.set_camera(context.camera)
 	add_child(context.pixelation)
 	context.effects = ScreenEffects.new()
 	context.effects.setup(context.pixelation, context.camera)
@@ -72,8 +73,8 @@ func _build_state(which: State) -> Node:
 			phase.setup(context)
 			return phase
 		State.TRANSITION:
-			var hold := _stub("transition_black_hold", "")
-			hold.auto_seconds = 1.2
+			var hold := BlackHold.new()
+			hold.seconds = 1.2
 			return hold
 		State.ARRIVAL:
 			return _cutscene("arrival")
@@ -89,12 +90,6 @@ func _cutscene(cutscene_name: String, hint_after: String = "") -> CutsceneRunner
 	var runner := CutsceneRunner.new()
 	runner.setup(context, cutscene_name, hint_after)
 	return runner
-
-
-func _stub(placeholder_name: String, hint: String, ending_menu: bool = false) -> StubState:
-	var stub := StubState.new()
-	stub.setup(context, placeholder_name, hint, ending_menu)
-	return stub
 
 
 func _on_state_finished(result: String, from_state: State) -> void:
@@ -128,7 +123,7 @@ func _advance(from_state: State, result: String) -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
-	if not (event is InputEventKey) or not event.pressed or event.echo:
+	if not DebugTools.enabled() or not (event is InputEventKey) or not event.pressed or event.echo:
 		return
 	match (event as InputEventKey).keycode:
 		KEY_R:

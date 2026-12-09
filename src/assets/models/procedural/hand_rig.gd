@@ -118,9 +118,44 @@ static func front(pose_name: String) -> Vector3:
 	return pose.get("front", Vector3.FORWARD)
 
 
-## Builds the hand in `pose_name` at upgrade `level`, turned and moved so that its lowest point
-## is on the ground and the centre of the hand (without the wrist) is over the origin.
+## Built hands by "pose:level": {"scene": PackedScene, "points": PackedVector3Array}. Each pose
+## and level is built once; later builds instance the packed scene, sharing its meshes.
+static var _built: Dictionary = {}
+
+
+## The hand in `pose_name` at upgrade `level`, turned and moved so that its lowest point is on
+## the ground and the centre of the hand (without the wrist) is over the origin.
 static func build(pose_name: String, level: int = 1) -> Node3D:
+	return (_prototype(pose_name, level)["scene"] as PackedScene).instantiate() as Node3D
+
+
+## Every mesh vertex of the built hand, in the space of the node the hand is added to. Used to
+## measure the hand in any orientation without walking its meshes.
+static func points(pose_name: String, level: int = 1) -> PackedVector3Array:
+	return _prototype(pose_name, level)["points"]
+
+
+static func _prototype(pose_name: String, level: int) -> Dictionary:
+	var key := "%s:%d" % [POSE_ALIASES.get(pose_name, pose_name), level]
+	if not _built.has(key):
+		var pivot := _assemble(pose_name, level)
+		var collected: Array[Vector3] = []
+		MeshBuilder.collect_points(pivot, Transform3D.IDENTITY, "", collected)
+		_own(pivot, pivot)
+		var scene := PackedScene.new()
+		scene.pack(pivot)
+		pivot.free()
+		_built[key] = {"scene": scene, "points": PackedVector3Array(collected)}
+	return _built[key]
+
+
+static func _own(node: Node, owner_node: Node) -> void:
+	for child in node.get_children():
+		child.owner = owner_node
+		_own(child, owner_node)
+
+
+static func _assemble(pose_name: String, level: int) -> Node3D:
 	var pose: Dictionary = POSES.get(POSE_ALIASES.get(pose_name, pose_name), POSES["rest"])
 	var level_look: Dictionary = LEVELS.get(level, LEVELS[1])
 	var finger_scale: float = level_look["finger_scale"]

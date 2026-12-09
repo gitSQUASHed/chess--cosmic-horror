@@ -32,6 +32,10 @@ var camera: Camera3D
 var pose := Pose.new()
 ## How quickly the focus catches up with the followed node (higher is tighter).
 var follow_smoothing := 8.0
+## Rows of pixel cells on screen, set by PixelationLayer. The camera position snaps to that
+## grid, so a moving camera shifts the image by whole cells instead of making it shimmer.
+## 0 turns snapping off.
+var pixel_rows := 0.0
 
 var _pitch: Node3D
 var _from: Pose
@@ -91,7 +95,8 @@ func _process(delta: float) -> void:
 		_t = minf(1.0, _t + delta / maxf(_duration, 0.001))
 		var eased := _t * _t * (3.0 - 2.0 * _t)
 		pose = Pose.blend(_from, _to, eased)
-	if _follow != null and is_instance_valid(_follow):
+	# A followed node of a state that just ended may already be out of the tree.
+	if _follow != null and is_instance_valid(_follow) and _follow.is_inside_tree():
 		var follow_target := _follow.global_position
 		pose.focus = pose.focus.lerp(follow_target, 1.0 - exp(-follow_smoothing * delta))
 	if _shake_left > 0.0:
@@ -145,9 +150,24 @@ func screen_to_world_dir(screen_dir: Vector2) -> Vector3:
 
 
 func _apply() -> void:
-	position = pose.focus + _shake_offset
 	rotation.y = deg_to_rad(pose.yaw_deg)
+	position = _snapped(pose.focus + _shake_offset)
 	if _pitch != null:
 		_pitch.rotation.x = -deg_to_rad(pose.tilt_deg)
 		camera.position = Vector3(0.0, 0.0, pose.distance)
 		camera.fov = pose.fov
+
+
+## `point` moved to the nearest whole pixel cell across and up the screen. Depth along the view
+## is kept, so only the image's position in the screen is quantised.
+func _snapped(point: Vector3) -> Vector3:
+	if pixel_rows <= 0.0:
+		return point
+	var cell := 2.0 * pose.distance * tan(deg_to_rad(pose.fov) * 0.5) / pixel_rows
+	if cell <= 0.0:
+		return point
+	var view := Basis(Vector3.UP, deg_to_rad(pose.yaw_deg)) * Basis(Vector3.RIGHT, -deg_to_rad(pose.tilt_deg))
+	var across := point.dot(view.x)
+	var up := point.dot(view.y)
+	var depth := point.dot(view.z)
+	return view.x * snappedf(across, cell) + view.y * snappedf(up, cell) + view.z * depth

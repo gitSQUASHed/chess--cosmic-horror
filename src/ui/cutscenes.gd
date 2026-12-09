@@ -13,7 +13,7 @@ static func get_cutscene(cutscene_name: String) -> Dictionary:
 		"opening":
 			return {
 				"stage": "board",
-				"props": [["king", Vector3(3.5, 0.0, 4.5)], ["piece_a", Vector3(5.5, 0.0, 3.5)], ["piece_b", Vector3(1.5, 0.0, 3.5)], ["silhouette_left", Vector3(1.5, 0.0, -5.0)], ["silhouette_right", Vector3(6.5, 0.0, -5.0)]],
+				"props": [["king", Vector3(3.5, 0.0, 4.5)], ["piece_a", Vector3(5.5, 0.0, 3.5)], ["piece_b", Vector3(1.5, 0.0, 3.5)], ["silhouette_left", Vector3(1.5, -Silhouettes.SEAT_DEPTH, -5.0)], ["silhouette_right", Vector3(6.5, -Silhouettes.SEAT_DEPTH, -5.0)]],
 				"lines": [
 					"King: Finally. The game is over.",
 					"Piece: That was a long one.",

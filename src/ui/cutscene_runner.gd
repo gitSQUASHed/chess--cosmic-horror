@@ -31,14 +31,15 @@ func _ready() -> void:
 	var data := Cutscenes.get_cutscene(cutscene_name)
 	context.camera.release()
 	context.camera.snap_to(CameraRig.cutscene_pose())
+	var staged := String(data.get("stage", "")) == "board" or not (data["props"] as Array).is_empty()
 	if String(data.get("stage", "")) == "board":
 		# The same board as Phase 1.
 		add_child(Placeholders.board())
-	else:
-		# Board-sized stage, top surface at y 0.
-		var backdrop := Placeholders.make("cutscene_" + cutscene_name, "box", Vector3(8.0, 0.2, 8.0), Palette.PROP.darkened(0.5))
-		backdrop.position = Vector3(4.0, -0.2, 4.0)
-		add_child(backdrop)
+	if staged:
+		# The phase before may have faded to black and enlarged the pixels; a staged scene needs
+		# to be seen. Text-only scenes stay on the black screen.
+		context.pixelation.animate_fade(0.0, 0.8)
+		context.pixelation.animate_pixel_size(Presets.NORMAL, 0.8)
 	for prop in data["props"]:
 		var model := _make_prop(String(prop[0]))
 		model.position = prop[1]

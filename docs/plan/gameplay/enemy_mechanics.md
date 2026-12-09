@@ -10,7 +10,7 @@ This document defines the product enemy vocabulary. Exact values are balancing p
 - A hand's action cooldown decreases as its phase progresses and never drops below zero.
 - Every action except the guiding missile hand has a telegraph of one second between the warning appearing and the attack. The telegraph does not shrink; instead, the attacks themselves get faster as the phase progresses (movement, the fall of top-down hands, strikes and recovery; a landed punch keeps its blocking time). Phase 1 attacks start slow (0.6 times the base speed) and reach 1.4 times by its end; Phase 2 attacks go from 2 to 3 times.
 - Cooldown, telegraph and attack speed each ramp linearly from a start to an end value over a set time per phase, configured in `config/timing.cfg`. The values above are its defaults.
-- In Phase 2, simultaneous action centres may not occupy the same tile. Their effect areas may overlap.
+- In Phase 2, simultaneous action centres may not occupy the same tile. Their effect areas may overlap, except that in both phases two top-down hands (punch, smash) never land on overlapping tiles: one that would waits and is placed again.
 
 ## Action catalogue
 
@@ -28,8 +28,10 @@ These are the only warnings. There are no ground markers, labels or glow changes
 
 - Hands stand directly on the field, never floating above it.
 - **Ground hands** (side sweep, flat swipe) appear on the field where they will act, wait for the telegraph, then act.
-- **Top-down hands** (punch, smash) are not on screen before the attack. During the telegraph only their shadow, framed by a white outline, shows on the field where they will land; then the hand falls from above the top of the screen onto the shadow. Shadow and outline stay until the hand lands. A punch crushes the king while it falls and blocks once it has landed; a smash destroys its tiles when it lands.
-- **Void removal** has no visible hand. The pillars it will remove go completely dark with an outline for one second, then are pulled down; the outline disappears as they go.
+- **Top-down hands** (punch, smash) are not on screen before the attack. During the telegraph only their soft shadow shows on the field where they will land, growing darker and sharper as the hand comes; then the hand falls from above the top of the screen onto it. The shadow stays until the hand lands. A punch crushes the king while it falls and blocks once it has landed; a smash destroys its tiles when it lands.
+- **Void removal** has no visible hand. The pillars it will remove start to give way for one second, sinking a little and darkening, then are pulled down.
+- **Phase 1 hands** come from the players: each travels from a player's resting hand at the far board edge to its place before its warning, and back after its attack.
+- Every hand gives off light that falls on the field around it.
 - In both phases the king and every hand, including guiding hands, have a solid white outline that light and shadow do not affect.
 
 ## Deaths
@@ -46,7 +48,7 @@ Every hand death leads to the captured ending; the void fall to the void ending.
 ## Guiding missile hands
 
 - A guiding missile hand is a continuous pursuit entity, not a normal action.
-- It accelerates slowly to a maximum speed equal to three times the player's normal movement speed.
+- It accelerates to a maximum speed equal to three times the king's walking speed. Speed, acceleration and turn rates are set in `config/timing.cfg` (`[guiding]`); at top speed its tightest turn still fits inside the revealed island, so it pursues rather than flying past.
 - Its turn rate is highest at low velocity and falls toward a defined minimum as velocity rises.
 - Sharp movement changes are therefore the intended counterplay; an uninterrupted straight escape is not.
 
@@ -59,5 +61,7 @@ The product should turn independently readable actions into combinations without
 - Drop a punch on a predicted exit point.
 - Destroy pillars beside or behind a jumping player.
 - Use guiding missile pressure to steer the player toward active areas.
+
+In Phase 2, half of the top-down attacks and void removals aim at where the king will be when they strike (his position moved on by his velocity), the rest at the ground around him to close routes, and all of them land on a pillar when one is near. From 0:40, about every 14 to 22 seconds and once three attack hands exist, the hands run a pincer: two punches land beside the king's path while a swipe comes at him along it, all starting together (`Hands.request_combo`, `Phase2Director`).
 
 The system must avoid unavoidable traps: action telegraphs, hand ownership, and the three-hand coordination ceiling preserve a skillful response window.

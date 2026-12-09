@@ -34,11 +34,11 @@ These values were measured on the 877×613 image. Camera and layout follow them;
 
 - Angled top-down camera looking down at the board at a tilt. The board is not rotated. The camera angle is a tunable value, not baked into the art.
 - Black/dark and light chess tiles must be clearly distinct despite the green palette.
-- The board, clock, and silhouettes give the scene physical context. The lower bodies of the two players show at the top of the frame; the clock stands behind the board between them, shifted toward the side of the good ending.
+- The board, clock, and silhouettes give the scene physical context. The two players sit sunk below the board, so only their torsos and heads rise out of the void behind it, fading into the dark toward their hips (`Silhouettes.SEAT_DEPTH`, the void-fade material); in Phase 1 they show at the top of the frame. The clock stands behind the board between them, shifted toward the side of the good ending.
 - No name labels on any model.
 - The king colour corresponds to its chess side.
 - Cutscenes use the Phase 1 camera lens from a low angle (`CameraRig.cutscene_pose`), so models keep their in-game scale and the player silhouettes tower over the board above the textbox.
-- White glowing hands appear directly on the board before they act; top-down hands show only their shadow first.
+- White glowing hands come from the players' hands at the far edge of the board and wait directly on the board before they act; top-down hands show only their soft shadow first. Their light falls on the board around them.
 
 ### Phase 2
 

@@ -7,7 +7,7 @@ The game is intentionally low-UI. Do not add a permanent health bar, score, mini
 ## Diegetic feedback
 
 - The Phase 1 chess clock is the only time reference, embedded in the scene.
-- Attack telegraphing follows [attack warnings](../gameplay/enemy_mechanics.md#attack-warnings): hands waiting on the field, shadows of top-down hands, dark outlined pillars for void removal, and white outlines on the king and hands in Phase 2.
+- Attack telegraphing follows [attack warnings](../gameplay/enemy_mechanics.md#attack-warnings): hands waiting on the field, soft shadows of top-down hands, sinking and darkening pillars for void removal, and white outlines on the king and hands in Phase 2.
 - Phase 2 pursuit is communicated through white illumination, static, fisheye, screen shake, and sound—not an enemy marker.
 - The state of pillars is communicated by their movement: rising to emerge, falling and darkening when removed.
 
@@ -17,4 +17,4 @@ Background dialogue is short and mundane. It should feel like overheard human co
 
 ## Cutscene textbox
 
-Use a bottom-covering pixel-font textbox for important dialogue and scene text. It pauses the action and continues only after Space / confirm input. See [Narrative and Cutscenes](../narrative/cutscenes.md) for its required moments.
+Use a bottom-covering pixel-font textbox for important dialogue and scene text. It is drawn in the screen palette with a hard pixel frame and the pixel font (VT323, `src/assets/fonts/`) at whole-number sizes; the speaker shows in a tag above the line, letters type out, and a blinking prompt replaces any key hint. It pauses the action and continues only after Space / confirm input; the first press completes a line that is still typing. See [Narrative and Cutscenes](../narrative/cutscenes.md) for its required moments.

@@ -1,14 +1,22 @@
 shader_type canvas_item;
 
-// Full-resolution post-process over the 3D view: pixelation, optional retro palette, fade to
-// black, and the Phase 2 effects (vignette, grain, fisheye, white bloom). All values are
+// Full-resolution post-process over the 3D view: pixelation, the retro palette, fade to black,
+// and the Phase 2 effects (vignette, grain, static, fisheye, white bloom). All values are
 // uniforms driven at runtime by PixelationLayer / ScreenEffects.
+//
+// Order: everything that changes brightness (bloom, vignette, grain, static) happens before the
+// palette mapping, so the final image only ever holds the four palette colours (and the fade).
 
 uniform sampler2D screen_tex : hint_screen_texture, filter_nearest, repeat_disable;
+// Pixel cell size in virtual pixels; pixel_scale turns it into screen pixels, so the look is
+// the same at every window size.
 uniform float pixel_size : hint_range(1.0, 64.0) = 3.0;
 uniform float pixel_boost : hint_range(0.0, 32.0) = 0.0;
+uniform float pixel_scale = 1.0;
 uniform float fade : hint_range(0.0, 1.0) = 0.0;
 uniform float palette_mix : hint_range(0.0, 1.0) = 1.0;
+// 1 maps onto the four palette colours with ordered dithering between them; 0 blends smoothly.
+uniform float quantize : hint_range(0.0, 1.0) = 1.0;
 uniform float vignette : hint_range(0.0, 1.0) = 0.0;
 uniform float grain : hint_range(0.0, 1.0) = 0.0;
 // TV-style static: per-pixel-cell noise that changes every few frames, plus rare bright streaks.
@@ -26,9 +34,29 @@ float hash(vec2 p) {
 	return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453);
 }
 
+// 4x4 ordered-dither threshold in 0..1 for a pixel cell.
+float bayer(vec2 cell) {
+	int x = int(mod(cell.x, 4.0));
+	int y = int(mod(cell.y, 4.0));
+	int index = x + y * 4;
+	int matrix[16] = int[16] (0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5);
+	return (float(matrix[index]) + 0.5) / 16.0;
+}
+
+vec3 palette_color(int level) {
+	if (level <= 0) {
+		return color_dark;
+	} else if (level == 1) {
+		return color_deep;
+	} else if (level == 2) {
+		return color_mid;
+	}
+	return color_light;
+}
+
 void fragment() {
 	vec2 resolution = 1.0 / SCREEN_PIXEL_SIZE;
-	float px = max(1.0, pixel_size + pixel_boost);
+	float px = max(1.0, (pixel_size + pixel_boost) * pixel_scale);
 	vec2 cell = floor(SCREEN_UV * resolution / px);
 	vec2 uv = (cell + 0.5) * px / resolution;
 
@@ -42,17 +70,9 @@ void fragment() {
 	// White bloom: a capped wash toward white so the scene never goes fully blind.
 	color = mix(color, vec3(1.0), bloom * 0.7);
 
-	// Vignette dims the scene before the palette mapping, so it can only darken toward
-	// color_dark and never pushes the void below the palette.
+	// Vignette dims the scene, so it can only darken toward color_dark.
 	float edge = smoothstep(0.35, 0.95, length((SCREEN_UV - 0.5) * vec2(1.0, 0.85)));
 	color *= 1.0 - vignette * edge;
-
-	float luma = dot(color, vec3(0.299, 0.587, 0.114));
-	float t = clamp(luma, 0.0, 1.0) * 3.0;
-	vec3 mapped = mix(color_dark, color_deep, clamp(t, 0.0, 1.0));
-	mapped = mix(mapped, color_mid, clamp(t - 1.0, 0.0, 1.0));
-	mapped = mix(mapped, color_light, clamp(t - 2.0, 0.0, 1.0));
-	color = mix(color, mapped, palette_mix);
 
 	// Film grain proportional to brightness: lit tiles are noisier than the void.
 	float frame = floor(TIME * 30.0);
@@ -63,6 +83,15 @@ void fragment() {
 	float streak = step(0.985, hash(vec2(floor(cell.y * 0.5), floor(TIME * 10.0)))) * hash(vec2(cell.x * 0.05, frame));
 	color = mix(color, vec3(snow), static_amount * 0.45);
 	color += vec3(streak) * static_amount * 0.6;
+
+	float luma = dot(color, vec3(0.299, 0.587, 0.114));
+	float t = clamp(luma, 0.0, 1.0) * 3.0;
+	vec3 smooth_mapped = mix(color_dark, color_deep, clamp(t, 0.0, 1.0));
+	smooth_mapped = mix(smooth_mapped, color_mid, clamp(t - 1.0, 0.0, 1.0));
+	smooth_mapped = mix(smooth_mapped, color_light, clamp(t - 2.0, 0.0, 1.0));
+	int level = int(clamp(floor(t + bayer(cell)), 0.0, 3.0));
+	vec3 mapped = mix(smooth_mapped, palette_color(level), quantize);
+	color = mix(color, mapped, palette_mix);
 
 	COLOR = vec4(color * (1.0 - fade), 1.0);
 }

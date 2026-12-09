@@ -1,13 +1,23 @@
 class_name Placeholders
 extends RefCounted
 ## Single factory for every model (no name labels). A real model in src/assets/models/ wins (see
-## try_real_model); otherwise the king, pieces, board tiles and hands are procedural models
-## (src/assets/models/procedural/) and everything else is a coloured primitive. Real models
-## replace them here without touching gameplay code.
+## try_real_model); otherwise every model is a procedural model (src/assets/models/procedural/).
+## Real models replace them here without touching gameplay code.
 ## Hands are red, the king is green, tiles and pillars are white/gray.
 
 const MODEL_DIR := "res://src/assets/models/"
-const PILLAR_SHADER := preload("res://src/models/pillar.gdshader")
+const VOID_FADE_SHADER := preload("res://src/models/void_fade.gdshader")
+const SHADOW_SHADER := preload("res://src/models/shadow.gdshader")
+## Worn pillar shapes; each pillar takes one by its tile, so a revisited tile looks the same.
+const PILLAR_VARIANTS := 12
+## The light every hand gives off: near-white, reaching this many times the hand's footprint.
+const HAND_LIGHT_COLOUR := Color("e6ffe0")
+const HAND_LIGHT_REACH := 1.6
+const HAND_LIGHT_ENERGY := 1.4
+## The players fade from full colour at this world height (about their chests) to the void
+## colour this many metres lower (their hips, below the board).
+const SILHOUETTE_FADE_FROM := 1.4
+const SILHOUETTE_FADE_DEPTH := 1.8
 ## Procedural hand scene by placeholder name with "/" replaced by "_", e.g. hand_sweep-lvl1.
 const PROCEDURAL_HAND_SCENE := "res://src/assets/models/procedural/hands/%s.tscn"
 ## Which way a hand that does not move faces in its own space: its leading side towards the
@@ -24,6 +34,8 @@ static var _real_models: Dictionary = {}
 static var _meshes: Dictionary = {}
 ## The one material all pillars share; brightness is a per-instance shader parameter.
 static var _pillar_material: ShaderMaterial
+## The players' material, fading into the void toward the bottom.
+static var _silhouette_material: ShaderMaterial
 ## Board tile materials by colour; tiles are never brightened, so they share them.
 static var _tile_materials: Dictionary = {}
 
@@ -141,6 +153,9 @@ static func set_brightness(model: Node3D, brightness: float) -> void:
 			material.emission_enabled = true
 			material.emission = base.lerp(Color.WHITE, 0.6)
 			material.emission_energy_multiplier = brightness * 1.2
+			var light := model.get_node_or_null("Glow") as OmniLight3D
+			if light != null:
+				light.light_energy = brightness * HAND_LIGHT_ENERGY
 		else:
 			material.emission_enabled = brightness > 1.0
 			material.emission = base
@@ -173,8 +188,13 @@ static func add_outline(model: Node3D, width: float = OUTLINE_WIDTH_FIELD) -> vo
 		for axis in range(3):
 			if bounds.size[axis] > 0.001:
 				grow[axis] = (bounds.size[axis] + 2.0 * local_width) / bounds.size[axis]
-		var centre := bounds.get_center()
-		hull.transform = Transform3D(Basis.from_scale(grow), centre - centre * grow)
+		var pivot := bounds.get_center()
+		# A mesh whose origin is its base (king, pieces) stands on the ground: its hull grows
+		# upward from the base, so the outline never reaches into the board under it.
+		if absf(bounds.position.y) < 0.001 and bounds.size.y > 0.001:
+			grow.y = (bounds.size.y + local_width) / bounds.size.y
+			pivot.y = 0.0
+		hull.transform = Transform3D(Basis.from_scale(grow), pivot - pivot * grow)
 		source.add_child(hull)
 
 
@@ -208,50 +228,34 @@ static func _collect_meshes(node: Node, result: Array[MeshInstance3D]) -> void:
 		_collect_meshes(child, result)
 
 
-## Flat dark patch on the ground where a top-down hand will land, framed by a solid white
-## outline of `outline_width`. `size` is (x, z) in metres.
-static func shadow(size: Vector2, outline_width: float = OUTLINE_WIDTH_BOARD) -> MeshInstance3D:
+## Soft shadow on the ground where a top-down hand will land. `size` is (x, z) in metres. It has
+## no outline; set_shadow_strength makes it darker and sharper as the hand comes down.
+static func shadow(size: Vector2) -> MeshInstance3D:
 	var plane := PlaneMesh.new()
 	plane.size = size
-	var material := StandardMaterial3D.new()
-	material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	material.albedo_color = Color(0.0, 0.0, 0.0, 0.5)
+	var material := ShaderMaterial.new()
+	material.shader = SHADOW_SHADER
 	var patch := MeshInstance3D.new()
 	patch.name = "Shadow"
 	patch.mesh = plane
 	patch.material_override = material
 	patch.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	patch.position.y = 0.02
-	var frame_material := StandardMaterial3D.new()
-	frame_material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	frame_material.albedo_color = Color.WHITE
-	var half := size * 0.5
-	var w := outline_width
-	# Four strips around the patch: (centre x, centre z, length x, length z).
-	var strips := [
-		[0.0, -half.y - w * 0.5, size.x + 2.0 * w, w],
-		[0.0, half.y + w * 0.5, size.x + 2.0 * w, w],
-		[-half.x - w * 0.5, 0.0, w, size.y],
-		[half.x + w * 0.5, 0.0, w, size.y],
-	]
-	for strip in strips:
-		var box := BoxMesh.new()
-		box.size = Vector3(strip[2], 0.01, strip[3])
-		var piece := MeshInstance3D.new()
-		piece.name = "Outline"
-		piece.mesh = box
-		piece.material_override = frame_material
-		piece.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		piece.position = Vector3(strip[0], 0.0, strip[1])
-		patch.add_child(piece)
+	set_shadow_strength(patch, 0.0)
 	return patch
 
 
-static func set_shadow_strength(patch: MeshInstance3D, alpha: float) -> void:
-	var material := patch.material_override as StandardMaterial3D
-	if material != null:
-		material.albedo_color.a = clampf(alpha, 0.0, 1.0)
+## `progress` 0 is a faint, blurred, oversized shadow (the hand far above), 1 a dark, sharp one
+## the size of the hand's footprint (the hand about to land).
+static func set_shadow_strength(patch: MeshInstance3D, progress: float) -> void:
+	var material := patch.material_override as ShaderMaterial
+	if material == null:
+		return
+	var t := clampf(progress, 0.0, 1.0)
+	material.set_shader_parameter("strength", lerpf(0.2, 0.8, t * t))
+	material.set_shader_parameter("softness", lerpf(0.9, 0.25, t))
+	var spread := lerpf(1.5, 1.0, t)
+	patch.scale = Vector3(spread, 1.0, spread)
 
 
 static func king(is_white: bool) -> Node3D:
@@ -264,6 +268,12 @@ static func king(is_white: bool) -> Node3D:
 		material.emission_enabled = true
 		material.emission = colour
 		material.emission_energy_multiplier = 0.35
+	# The procedural king gets the procedural clips; a real model brings its own.
+	if body != null and model.find_child("AnimationPlayer", true, false) == null:
+		var player := AnimationPlayer.new()
+		player.name = "AnimationPlayer"
+		player.add_animation_library("", ProceduralAnimations.king_library())
+		model.add_child(player)
 	return model
 
 
@@ -277,6 +287,13 @@ static func hand(asset_label: String, size: Vector3 = Vector3(1.0, 0.5, 1.0), fa
 		model = _procedural_hand(asset_label, size, facing)
 	if model == null:
 		model = make(asset_label, "box", size, Palette.HAND)
+	var light := OmniLight3D.new()
+	light.name = "Glow"
+	light.light_color = HAND_LIGHT_COLOUR
+	light.omni_range = maxf(size.x, size.z) * HAND_LIGHT_REACH + 1.0
+	light.position.y = maxf(size.y, 0.5)
+	light.shadow_enabled = false
+	model.add_child(light)
 	model.set_meta("glow", true)
 	set_brightness(model, 1.0)
 	return model
@@ -294,7 +311,7 @@ static func _procedural_hand(asset_label: String, size: Vector3, facing: Vector3
 	var heading := facing if facing.length_squared() > 1e-6 else HAND_DEFAULT_FACING
 	var front := HandRig.front(hand_model.pose)
 	var turn := Basis(Vector3.UP, atan2(heading.x, heading.z) - atan2(front.x, front.z))
-	var bounds := MeshBuilder.node_bounds(hand_model, Transform3D(turn, Vector3.ZERO))
+	var bounds := _turned_bounds(HandRig.points(hand_model.pose, hand_model.level), turn)
 	var fit := minf(size.x / maxf(bounds.size.x, 0.01), size.z / maxf(bounds.size.z, 0.01))
 	hand_model.transform = Transform3D(turn.scaled(Vector3.ONE * fit), Vector3.ZERO)
 	var root := Node3D.new()
@@ -307,6 +324,13 @@ static func _procedural_hand(asset_label: String, size: Vector3, facing: Vector3
 		part.material_override = material
 	root.set_meta("material", material)
 	return root
+
+
+static func _turned_bounds(points: PackedVector3Array, turn: Basis) -> AABB:
+	var box := AABB(turn * points[0], Vector3.ZERO)
+	for point in points:
+		box = box.expand(turn * point)
+	return box
 
 
 static func guiding_hand() -> Node3D:
@@ -326,9 +350,6 @@ static func tile(is_light: bool, wear_seed: int = -1) -> Node3D:
 	return _mesh_model("tile_light" if is_light else "tile_dark", TileMesh.build(seed_value), _tile_materials[colour])
 
 
-## A cube-like pillar: `width` is the tile size in metres (a small gap leaves visible seams),
-## `height` its full height so its top lines up with the collision box.
-## Its sides fade into the void colour below `surface_y` (pillar.gdshader).
 ## The 8x8 chessboard, tiles spanning x and z from 0 to 8 with their top at y 0. Used by Phase 1
 ## and the opening cutscene.
 static func board() -> Node3D:
@@ -337,18 +358,22 @@ static func board() -> Node3D:
 	for x in range(Constants.BOARD_TILES):
 		for z in range(Constants.BOARD_TILES):
 			var piece := tile((x + z) % 2 == 0)
-			piece.position = Vector3(x + 0.5, -0.1, z + 0.5)
+			piece.position = Vector3(x + 0.5, -TileMesh.HEIGHT, z + 0.5)
 			root.add_child(piece)
 	return root
 
 
+## A worn pillar block: `width` is the tile size in metres (a small gap leaves visible seams),
+## `height` its full height so its top lines up with the collision box. Its sides fade into the
+## void colour below `surface_y` (void_fade.gdshader). set_pillar_variant picks its wear.
 static func pillar(width: float = 1.0, height: float = 1.0, surface_y: float = 0.0) -> Node3D:
-	var model := make("pillar", "box", Vector3(width * 0.94, height, width * 0.94), Palette.PILLAR)
+	var model := _mesh_model("pillar", _pillar_mesh(0, width, height), null)
 	var body := model.get_node_or_null("Body") as MeshInstance3D
 	if body != null:
+		model.set_meta("pillar_size", Vector2(width, height))
 		if _pillar_material == null:
 			_pillar_material = ShaderMaterial.new()
-			_pillar_material.shader = PILLAR_SHADER
+			_pillar_material.shader = VOID_FADE_SHADER
 			_pillar_material.set_shader_parameter("albedo", Palette.PILLAR)
 			_pillar_material.set_shader_parameter("mist_color", Palette.VOID_BLACK)
 		_pillar_material.set_shader_parameter("surface_y", surface_y)
@@ -356,12 +381,31 @@ static func pillar(width: float = 1.0, height: float = 1.0, surface_y: float = 0
 	return model
 
 
+## Gives a procedural pillar the worn shape for `cell`, the same every time for that tile.
+static func set_pillar_variant(model: Node3D, cell: Vector2i) -> void:
+	var body := model.get_node_or_null("Body") as MeshInstance3D
+	if body == null or not model.has_meta("pillar_size"):
+		return
+	var size: Vector2 = model.get_meta("pillar_size")
+	body.mesh = _pillar_mesh(posmod(hash(cell), PILLAR_VARIANTS), size.x, size.y)
+
+
+static func _pillar_mesh(variant: int, width: float, height: float) -> Mesh:
+	var key := "pillar:%d:%s:%s" % [variant, width, height]
+	if not _meshes.has(key):
+		_meshes[key] = TileMesh.build(variant * 7919 + 17, width * 0.94 / TileMesh.SIZE, height)
+	return _meshes[key] as Mesh
+
+
 static func clock() -> Node3D:
-	var model := make("clock", "box", Vector3(1.6, 2.0, 0.6), Palette.PROP)
+	if not _meshes.has("procedural:clock"):
+		_meshes["procedural:clock"] = ClockMesh.build()
+	var model := _mesh_model("clock", _meshes["procedural:clock"], _plain_material(Palette.PROP))
 	# The clock's time readout: large digits so they survive the pixelation.
 	var face := Label3D.new()
 	face.name = "Time"
-	face.font_size = 72
+	face.font = GameFont.get_font()
+	face.font_size = GameFont.size(5)
 	face.pixel_size = 0.008
 	face.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 	face.outline_size = 12
@@ -376,8 +420,23 @@ static func set_clock_time(model: Node3D, text: String) -> void:
 		face.text = text
 
 
+## A huge seated chess player facing the board (+Z); the right one sits slightly differently.
+## Set below the board (Silhouettes.SEAT_DEPTH), it fades into the void colour from the
+## chest down, so only torso and head rise out of the dark.
 static func silhouette(side: String) -> Node3D:
-	return make("silhouette_" + side, "capsule", Vector3(2.4, 5.0, 2.4), Palette.PROP.darkened(0.7))
+	var variant := 1 if side == "right" else 0
+	var key := "procedural:silhouette:%d" % variant
+	if not _meshes.has(key):
+		_meshes[key] = SilhouetteMesh.build(variant)
+	if _silhouette_material == null:
+		_silhouette_material = ShaderMaterial.new()
+		_silhouette_material.shader = VOID_FADE_SHADER
+		_silhouette_material.set_shader_parameter("albedo", Palette.PROP.darkened(0.7))
+		_silhouette_material.set_shader_parameter("mist_color", Palette.VOID_BLACK)
+		_silhouette_material.set_shader_parameter("surface_y", SILHOUETTE_FADE_FROM)
+		_silhouette_material.set_shader_parameter("mist_top", 0.0)
+		_silhouette_material.set_shader_parameter("mist_depth", SILHOUETTE_FADE_DEPTH)
+	return _mesh_model("silhouette_" + side, _meshes[key], _silhouette_material)
 
 
 ## The opening cutscene's surviving pieces, which are pawns.

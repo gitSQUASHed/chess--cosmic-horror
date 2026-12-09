@@ -29,13 +29,13 @@ The dialogue should be sparse rather than continuous, and should not explain the
 
 ## Hand visual language
 
-Every hand is a glowing white celestial entity, never naturalistic human skin. Before an attack it appears on the board (or, for a punch, only its shadow does) and waits at least one second before acting, as described in [attack warnings](enemy_mechanics.md#attack-warnings).
+Every hand is a glowing white celestial entity, never naturalistic human skin. Each hand comes from one of the players: it travels from the player's resting hand at the far edge of the board to its place, and goes back after its attack. A punch rises out of the frame instead of settling on the board. Before an attack the hand waits on the board (or, for a punch, only its shadow shows) and waits at least one second before acting, as described in [attack warnings](enemy_mechanics.md#attack-warnings).
 
 Each hand is a distinct entity. A hand can perform exactly one action at a time: it cannot begin a sweep or punch until its current action has resolved and recovered.
 
 | Approach and pose | Meaning |
 |---|---|
-| Hand rises from the left or right board side | Sweep from that side |
+| Hand waits at one board edge, palm facing across | Sweep from that edge across the board; any of the four edges |
 | Fist falling from above | Punch: crushes while falling, then blocks the tiles |
 
 The player should understand which attack is coming from the waiting hand's position and pose, or the punch's shadow, without coloured ground markers or HUD icons.

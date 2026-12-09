@@ -8,12 +8,18 @@ signal endurance_reached
 
 const FIRST_HAND_DELAY := 1.5
 const LATER_HAND_DELAY := 1.0
+## Planned combinations: the first comes this many seconds into the phase, then one every
+## COMBO_INTERVAL seconds (randomised), once at least COMBO_HANDS attack hands exist.
+const FIRST_COMBO_AT := 40.0
+const COMBO_INTERVAL := Vector2(14.0, 22.0)
+const COMBO_HANDS := 3
 
 var elapsed := 0.0
 
 var _hands: Hands
 var _rng: RandomNumberGenerator
 var _done := false
+var _next_combo_at := FIRST_COMBO_AT
 
 
 func setup(hands: Hands, rng: RandomNumberGenerator) -> void:
@@ -31,6 +37,7 @@ func tick(delta: float) -> void:
 		return
 	elapsed += delta
 	_apply_schedule()
+	_request_combo()
 	_stock_queue()
 	if elapsed >= Constants.PHASE_TWO_ENDURANCE_SECONDS:
 		_done = true
@@ -73,6 +80,23 @@ func _stock_queue() -> void:
 			return
 		var kind := options[_rng.randi_range(0, options.size() - 1)]
 		_hands.request(kind, _level_for(kind))
+
+
+## Pincer: two punches land beside the king's path while a swipe comes at him along it, so the
+## way out is sideways past a punch or a jump. Uses Hands.MAX_COMBO_HANDS hands at most.
+func _request_combo() -> void:
+	if elapsed < _next_combo_at or _hands.hand_count() < COMBO_HANDS:
+		return
+	_next_combo_at = elapsed + _rng.randf_range(COMBO_INTERVAL.x, COMBO_INTERVAL.y)
+	var available := AttackToggles.filter("phase2", _available())
+	if not ("punch" in available and "swipe" in available):
+		return
+	var parts: Array[Dictionary] = [
+		{"kind": "punch", "level": _level_for("punch"), "role": "flank_left"},
+		{"kind": "punch", "level": _level_for("punch"), "role": "flank_right"},
+		{"kind": "swipe", "level": _level_for("swipe"), "role": "cut"},
+	]
+	_hands.request_combo(parts)
 
 
 func _level_for(kind: String) -> int:
